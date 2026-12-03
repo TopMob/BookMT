@@ -3,6 +3,7 @@ package com.TopMob.bookmt.presentation.bookshelf
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.domain.model.Book
 import com.TopMob.bookmt.domain.repository.BookRepository
 import com.TopMob.bookmt.presentation.navigation.Screen
@@ -15,7 +16,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -26,6 +26,7 @@ import javax.inject.Inject
 class BookDetailsViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val repository: BookRepository,
+    private val dispatchers: DispatcherProvider,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
 
@@ -48,7 +49,7 @@ class BookDetailsViewModel @Inject constructor(
         _isSaving.value = true
         viewModelScope.launch {
             try {
-                val path = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val path = withContext(dispatchers.io) {
                     val dir = java.io.File(context.filesDir, "covers").apply { mkdirs() }
                     val target = java.io.File(dir, "cover_${bookId}_${java.util.UUID.randomUUID()}.img")
                     importedCovers += target
@@ -78,7 +79,7 @@ class BookDetailsViewModel @Inject constructor(
             finally {
                 _isSaving.value = false
                 if (!currentCoroutineContext().isActive) {
-                    withContext(NonCancellable + Dispatchers.IO) { cleanImportedCovers() }
+                    withContext(NonCancellable + dispatchers.io) { cleanImportedCovers() }
                 }
             }
         }
@@ -104,7 +105,7 @@ class BookDetailsViewModel @Inject constructor(
                     coverImagePath = coverImagePath,
                     tags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
                 )
-                withContext(Dispatchers.IO) { cleanImportedCovers() }
+                withContext(dispatchers.io) { cleanImportedCovers() }
                 onSaved()
             } catch (e: CancellationException) {
                 throw e
@@ -126,7 +127,7 @@ class BookDetailsViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        viewModelScope.launch(NonCancellable + Dispatchers.IO) { cleanImportedCovers() }
+        viewModelScope.launch(NonCancellable + dispatchers.io) { cleanImportedCovers() }
         super.onCleared()
     }
 }

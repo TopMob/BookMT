@@ -11,6 +11,7 @@ internal object ReaderPageCache {
     private var entry: Entry? = null
 
     /** Retain completed blocks even if the reader closes before book-wide pagination finishes. */
+    @Synchronized
     fun getChapter(content: BookContent, style: TextStyle, width: Int, height: Int, density: Float,
         fontScale: Float, formatting: Boolean, chapter: Int): List<ReaderPage>? {
         val base = layoutFile(content, style, width, height, density, fontScale, formatting) ?: return null

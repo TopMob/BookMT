@@ -31,10 +31,10 @@ internal object StructuredFb2 {
                     when (tag) {
                         "body" -> {
                             inBody = true; auxiliary = parser.attr("name") in setOf("notes", "comments")
-                            builder.beginSource("fb2:body:${bodyIndex++}", if (auxiliary) "Примечания" else header.bookTitle.ifBlank { "Книга" }, auxiliary)
+                            builder.beginSource("fb2:body:${bodyIndex++}", if (auxiliary) "Notes" else header.bookTitle.ifBlank { "Book" }, auxiliary)
                         }
                         "section" -> if (inBody) {
-                            if (depth == 0) builder.beginSource("chapter:${topIndex++}", if (auxiliary) "Примечания" else "Раздел $topIndex", auxiliary)
+                            if (depth == 0) builder.beginSource("chapter:${topIndex++}", if (auxiliary) "Notes" else "Section $topIndex", auxiliary)
                             depth++
                         }
                         "title", "subtitle" -> if (inBody) {
