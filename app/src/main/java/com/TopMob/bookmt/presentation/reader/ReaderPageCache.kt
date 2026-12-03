@@ -70,6 +70,7 @@ internal object ReaderPageCache {
             }
             check(pages.first().startOffset == 0 && pages.last().endOffset == content.totalLength)
             check(pages.zipWithNext().all { (a, b) -> a.endOffset == b.startOffset })
+            entry = Entry(WeakReference(content), style, width, height, density, fontScale, formatting, WeakReference(pages))
             pages
         } }.getOrNull()
     }

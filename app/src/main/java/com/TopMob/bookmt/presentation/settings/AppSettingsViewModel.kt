@@ -13,6 +13,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
@@ -43,7 +44,7 @@ class AppSettingsViewModel @Inject constructor(
     )
 
     private val _backupBusy = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val backupBusy: StateFlow<Boolean> = _backupBusy
+    val backupBusy: StateFlow<Boolean> = _backupBusy.asStateFlow()
 
     private val _events = Channel<BackupEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()

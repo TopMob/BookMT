@@ -87,12 +87,6 @@ fun ReaderScreen(
 @Composable
 private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderViewModel,
     state: ReaderUiState, theme: com.TopMob.bookmt.domain.model.ReaderTheme) {
-    if (state.book?.format == com.TopMob.bookmt.domain.model.BookFormat.PDF) {
-        PdfReaderScreen(onNavigateBack)
-        return
-    }
-    val colors = ReaderColors.forTheme(theme)
-
     ReaderWindowPreferences(state.settings.fullScreen && !state.showControls && state.overlay == ReaderOverlay.NONE,
         state.settings.orientation)
     KeepScreenOn(enabled = state.settings.keepScreenOn)
@@ -100,6 +94,11 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
         enabled = state.settings.brightnessOverrideEnabled,
         level = state.settings.brightnessLevel,
     )
+    if (state.book?.format == com.TopMob.bookmt.domain.model.BookFormat.PDF) {
+        PdfReaderScreen(onNavigateBack)
+        return
+    }
+    val colors = ReaderColors.forTheme(theme)
     ReadingTimeTracker(
         onResumed = viewModel::onReadingResumed,
         onPaused = viewModel::onReadingPaused,

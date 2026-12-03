@@ -55,7 +55,11 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
                         target.absolutePath
                     } catch (e: Exception) { target.delete(); throw e }
                 }
+                val previousFontPath = settings.customFontPath
                 update { it.copy(customFontPath = path) }
+                if (previousFontPath != null && previousFontPath != path) {
+                    withContext(Dispatchers.IO) { deleteOwnedFont(context, previousFontPath) }
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = e.message }
             finally { importing = false }
@@ -89,8 +93,13 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
         TextButton(enabled = !importing, onClick = { fontPicker.launch(arrayOf("*/*")) }) {
             Text(stringResource(R.string.reader_import_font))
         }
-        if (settings.customFontPath != null) TextButton(onClick = { update { it.copy(customFontPath = null) } }) {
-            Text(stringResource(R.string.reader_reset_font))
+        settings.customFontPath?.let { previousFontPath ->
+            TextButton(onClick = {
+                update { it.copy(customFontPath = null) }
+                scope.launch(Dispatchers.IO) { deleteOwnedFont(context, previousFontPath) }
+            }) {
+                Text(stringResource(R.string.reader_reset_font))
+            }
         }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.height(16.dp))
@@ -103,5 +112,13 @@ fun PreferenceToggle(label: String, checked: Boolean, onChange: (Boolean) -> Uni
         role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f))
         Switch(checked, null)
+    }
+}
+
+private fun deleteOwnedFont(context: android.content.Context, path: String) {
+    runCatching {
+        val dir = File(context.filesDir, "fonts").canonicalFile
+        val target = File(path).canonicalFile
+        if (target.isFile && target.parentFile == dir) target.delete()
     }
 }

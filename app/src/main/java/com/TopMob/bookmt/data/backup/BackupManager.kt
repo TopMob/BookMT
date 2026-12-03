@@ -152,7 +152,10 @@ class BackupManager @Inject constructor(
             val pending = File(context.filesDir, PENDING_DIR)
             check(!pending.exists()) { "A restore is already pending; restart the app first" }
             check(staging.renameTo(pending)) { "Cannot stage backup for restart" }
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }.onFailure {
+            File(context.filesDir, "restore-staging").deleteRecursively()
+            if (it is kotlinx.coroutines.CancellationException) throw it
+        }
     }
 
     private fun dataStoreFiles(): List<Pair<String, File>> {

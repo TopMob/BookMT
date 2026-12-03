@@ -14,4 +14,10 @@
     <string name="tts_paused">Озвучка на паузе</string>
     <string name="tts_preparing">Подготовка речи на устройстве…</string>
     <string name="tts_playing">Чтение вслух · синтезированная речь</string>
+    <string name="tts_error_audio_focus">Не удалось получить доступ к звуку. Повторите запуск озвучки.</string>
+    <string name="tts_error_not_prepared">Голоса ещё не подготовлены.</string>
+    <string name="tts_error_empty_audio">Модель не смогла озвучить фрагмент.</string>
+    <string name="tts_error_audio_output">Не удалось открыть аудиовыход.</string>
+    <string name="tts_error_playback">Ошибка воспроизведения (%d).</string>
+    <string name="tts_error_generic">Ошибка офлайн-озвучки.</string>
 </resources>

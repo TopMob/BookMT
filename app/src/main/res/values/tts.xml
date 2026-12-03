@@ -14,4 +14,10 @@
     <string name="tts_paused">Speech paused</string>
     <string name="tts_preparing">Preparing speech on this device…</string>
     <string name="tts_playing">Reading aloud · generated speech</string>
+    <string name="tts_error_audio_focus">Unable to acquire audio focus. Please try again.</string>
+    <string name="tts_error_not_prepared">Voices are not prepared yet.</string>
+    <string name="tts_error_empty_audio">Could not synthesize this passage.</string>
+    <string name="tts_error_audio_output">Unable to open audio output.</string>
+    <string name="tts_error_playback">Audio playback error (%d).</string>
+    <string name="tts_error_generic">Offline speech error.</string>
 </resources>

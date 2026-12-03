@@ -86,7 +86,7 @@ class PdfReaderViewModel @Inject constructor(
         if (mutable.value.count == 0) return
         val page = index.coerceIn(0, mutable.value.count - 1)
         renderJob?.cancel()
-        mutable.update { it.copy(page = page, loading = true, bitmap = null, error = null) }
+        mutable.update { it.copy(page = page, loading = true, error = null) }
         renderJob = viewModelScope.launch {
             var generatedBitmap: Bitmap? = null
             var published = false

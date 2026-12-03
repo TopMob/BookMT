@@ -4,11 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.core.common.Resource
 import com.TopMob.bookmt.domain.usecase.ImportBookUseCase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -23,8 +23,12 @@ data class ImportBatch(val bookIds: List<Long>, val failures: List<String>)
 data class ImportProgress(val completed: Int, val total: Int)
 
 @Singleton
-class DocumentImport @Inject constructor(@param:ApplicationContext private val context: Context, private val importBook: ImportBookUseCase,
-    private val books: com.TopMob.bookmt.domain.repository.BookRepository) {
+class DocumentImport @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val importBook: ImportBookUseCase,
+    private val books: com.TopMob.bookmt.domain.repository.BookRepository,
+    private val dispatchers: DispatcherProvider,
+) {
     private val mutex = Mutex()
     private val current = MutableStateFlow<ImportProgress?>(null)
     val progress = current.asStateFlow()
@@ -45,7 +49,7 @@ class DocumentImport @Inject constructor(@param:ApplicationContext private val c
     }
 
     suspend fun import(uris: List<Uri>): ImportBatch = mutex.withLock {
-        withContext(Dispatchers.IO) {
+        withContext(dispatchers.io) {
             val failures = mutableListOf<String>()
             val bookIds = mutableListOf<Long>()
             val unique = uris.distinct()

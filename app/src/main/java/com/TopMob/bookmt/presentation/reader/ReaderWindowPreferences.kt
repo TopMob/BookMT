@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -60,19 +61,23 @@ fun KeepScreenOn(enabled: Boolean) {
 @Composable
 fun BrightnessOverride(enabled: Boolean, level: Float) {
     val activity = LocalContext.current.findActivity()
-    DisposableEffect(enabled, level) {
+    DisposableEffect(activity, enabled) {
         val window = activity?.window
         val attrs = window?.attributes
         val original = attrs?.screenBrightness
-        if (window != null && attrs != null && enabled) {
-            attrs.screenBrightness = level.coerceIn(0.01f, 1f)
-            window.attributes = attrs
-        }
         onDispose {
             if (window != null && attrs != null && original != null) {
                 attrs.screenBrightness = original
                 window.attributes = attrs
             }
+        }
+    }
+    LaunchedEffect(activity, enabled, level) {
+        val window = activity?.window ?: return@LaunchedEffect
+        val attrs = window.attributes ?: return@LaunchedEffect
+        if (enabled) {
+            attrs.screenBrightness = level.coerceIn(0.01f, 1f)
+            window.attributes = attrs
         }
     }
 }

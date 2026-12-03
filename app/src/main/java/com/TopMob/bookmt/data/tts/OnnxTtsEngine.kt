@@ -4,6 +4,7 @@ import android.content.*
 import android.media.*
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.TopMob.bookmt.R
 import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.domain.tts.*
@@ -82,11 +83,11 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
         nativeMutex.withLock {
             try {
                 ensureRunning()
-                check(requestFocus()) { "Не удалось получить доступ к звуку. Повторите запуск озвучки." }
+                check(requestFocus()) { context.getString(R.string.tts_error_audio_focus) }
                 ContextCompat.registerReceiver(context, noisyReceiver,
                     IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
                 receiverRegistered = true
-                val tts = checkNotNull(runtime) { "Голоса ещё не подготовлены" }
+                val tts = checkNotNull(runtime) { context.getString(R.string.tts_error_not_prepared) }
                 val voices = checkNotNull(assignment)
                 // Bound prefetched passages and keep all native calls on one producer.
                 segments.filter { it.text.any(Char::isLetterOrDigit) }.map { segment ->
@@ -99,7 +100,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                         if (stopped || !job.isActive) 0 else 1
                     }
                     ensureRunning()
-                    check(audio.samples.isNotEmpty()) { "Модель не смогла озвучить фрагмент" }
+                    check(audio.samples.isNotEmpty()) { context.getString(R.string.tts_error_empty_audio) }
                     segment to audio
                 }.buffer(2).flowOn(dispatchers.default).collect { (segment, audio) ->
                     awaitUnpaused()
@@ -148,7 +149,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
 
     private suspend fun play(samples: FloatArray, sampleRate: Int) {
         val output = getOrCreateTrack(sampleRate)
-        check(output.state == AudioTrack.STATE_INITIALIZED) { "Не удалось открыть аудиовыход" }
+        check(output.state == AudioTrack.STATE_INITIALIZED) { context.getString(R.string.tts_error_audio_output) }
         awaitUnpaused()
         synchronized(audioLock) {
             if (!paused && !stopped && output.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -164,7 +165,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                 if (paused || stopped) 0 else output.write(samples, written,
                     minOf(4096, samples.size - written), AudioTrack.WRITE_NON_BLOCKING)
             }
-            check(count >= 0) { "Ошибка воспроизведения: $count" }
+            check(count >= 0) { context.getString(R.string.tts_error_playback, count) }
             written += count
             if (count == 0) delay(10)
         }
@@ -229,7 +230,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
     private fun fail(error: Throwable) {
         stopped = true
         mutableState.update { it.copy(status = if (error is CancellationException) TtsStatus.STOPPED else TtsStatus.ERROR,
-            errorMessage = if (error is CancellationException) null else error.message ?: "Ошибка офлайн-озвучки",
+            errorMessage = if (error is CancellationException) null else error.message ?: context.getString(R.string.tts_error_generic),
             currentSegment = null) }
     }
     @Suppress("DEPRECATION")
