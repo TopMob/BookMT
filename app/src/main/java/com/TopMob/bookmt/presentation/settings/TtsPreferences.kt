@@ -15,8 +15,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.R
+import com.TopMob.bookmt.data.tts.DefaultVoices
 import com.TopMob.bookmt.data.tts.TtsModelDescriptor
 import com.TopMob.bookmt.domain.model.ReaderSettings
+import com.TopMob.bookmt.domain.model.SpeakerRole
+import com.TopMob.bookmt.domain.model.VoiceProfile
 import com.TopMob.bookmt.presentation.util.formatFileSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -100,12 +103,25 @@ fun TtsPreferences(
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!settings.ttsMaleVoice, { update { it.copy(ttsMaleVoice = false) } },
-            label = { Text(stringResource(R.string.tts_female)) })
-        FilterChip(settings.ttsMaleVoice, { update { it.copy(ttsMaleVoice = true) } },
-            label = { Text(stringResource(R.string.tts_male)) })
+    val activeVoices = remember(models, settings.ttsModelId) {
+        val selectedModel = models.firstOrNull {
+            (settings.ttsModelId.isBlank() && it.isBundled) || settings.ttsModelId == it.id
+        }
+        selectedModel?.voices?.takeIf { it.isNotEmpty() } ?: DefaultVoices.allBundled
     }
+    val assignment = remember(activeVoices, settings) { DefaultVoices.forVoices(activeVoices, settings) }
+
+    Spacer(Modifier.height(8.dp))
+    VoiceChipRow(
+        title = stringResource(R.string.tts_voice_narrator),
+        voices = activeVoices,
+        selectedId = assignment.narrator.id,
+        onSelect = { voice ->
+            val isMale = SpeakerRole.MALE_CHARACTER in voice.suitableRoles &&
+                SpeakerRole.FEMALE_CHARACTER !in voice.suitableRoles
+            update { it.copy(ttsNarratorVoiceId = voice.id, ttsMaleVoice = isMale) }
+        },
+    )
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -118,6 +134,20 @@ fun TtsPreferences(
         Switch(
             checked = settings.ttsMultiVoice,
             onCheckedChange = { enabled -> update { it.copy(ttsMultiVoice = enabled) } },
+        )
+    }
+    if (settings.ttsMultiVoice && activeVoices.size > 1) {
+        VoiceChipRow(
+            title = stringResource(R.string.tts_voice_female_dialogue),
+            voices = activeVoices,
+            selectedId = assignment.femaleCharacter?.id ?: assignment.narrator.id,
+            onSelect = { voice -> update { it.copy(ttsFemaleVoiceId = voice.id) } },
+        )
+        VoiceChipRow(
+            title = stringResource(R.string.tts_voice_male_dialogue),
+            voices = activeVoices,
+            selectedId = assignment.maleCharacter?.id ?: assignment.narrator.id,
+            onSelect = { voice -> update { it.copy(ttsMaleVoiceId = voice.id) } },
         )
     }
     CommittedPreferenceSlider(
@@ -159,6 +189,31 @@ fun TtsPreferences(
             },
         )
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceChipRow(
+    title: String,
+    voices: List<VoiceProfile>,
+    selectedId: String,
+    onSelect: (VoiceProfile) -> Unit,
+) {
+    Text(title, style = MaterialTheme.typography.labelLarge)
+    Spacer(Modifier.height(4.dp))
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        voices.forEach { voice ->
+            FilterChip(
+                selected = voice.id == selectedId,
+                onClick = { onSelect(voice) },
+                label = { Text(voice.displayName) },
+            )
+        }
+    }
+    Spacer(Modifier.height(8.dp))
 }
 
 @Composable

@@ -173,6 +173,51 @@ class ReadAloudUseCase {
     fun stop() = engine.stop()
     fun release() = engine.release()
 
+    fun adjacentPhraseOffset(content: BookContent, currentOffset: Int, direction: Int): Int? {
+        if (direction == 0 || content.chapters.isEmpty()) return null
+        val chapterIdx = content.chapterIndexAt(currentOffset).coerceIn(0, content.chapters.lastIndex)
+        val chapter = content.chapters[chapterIdx]
+        val starts = phraseStartsInChapter(chapter.text, chapter.startOffset)
+        if (starts.isEmpty()) return null
+
+        var idx = starts.indexOfLast { it <= currentOffset }.coerceAtLeast(0)
+        if (direction > 0) {
+            if (idx + 1 < starts.size) return starts[idx + 1]
+            for (nextCh in chapterIdx + 1 until content.chapters.size) {
+                val ch = content.chapters[nextCh]
+                if (ch.auxiliary) continue
+                val nextStarts = phraseStartsInChapter(ch.text, ch.startOffset)
+                if (nextStarts.isNotEmpty()) return nextStarts.first()
+            }
+            return null
+        } else {
+            if (idx > 0) return starts[idx - 1]
+            for (prevCh in chapterIdx - 1 downTo 0) {
+                val ch = content.chapters[prevCh]
+                if (ch.auxiliary) continue
+                val prevStarts = phraseStartsInChapter(ch.text, ch.startOffset)
+                if (prevStarts.isNotEmpty()) return prevStarts.last()
+            }
+            return starts.first()
+        }
+    }
+
+    private fun phraseStartsInChapter(text: String, baseOffset: Int): List<Int> {
+        val starts = ArrayList<Int>(32)
+        var cursor = 0
+        while (cursor < text.length) {
+            while (cursor < text.length && text[cursor].isWhitespace()) cursor++
+            if (cursor >= text.length) break
+            val next = speechBoundary(text, cursor)
+            if (text.substring(cursor, next).any(Char::isLetterOrDigit)) {
+                starts += baseOffset + cursor
+            }
+            if (next <= cursor) break
+            cursor = next
+        }
+        return starts
+    }
+
     private companion object {
         const val ANALYZE_CHUNK_CHARS = 4096
     }

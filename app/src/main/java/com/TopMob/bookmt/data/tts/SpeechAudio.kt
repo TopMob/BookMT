@@ -39,4 +39,33 @@ internal object SpeechAudio {
         }
         return result
     }
+
+    /** Equalizes perceived volume across different speaker styles while avoiding clipping. */
+    fun normalizeLoudness(buffer: FloatArray, speechLength: Int = buffer.size) {
+        if (speechLength <= 0) return
+        var sumSq = 0.0
+        var speechPeak = 0f
+        for (i in 0 until speechLength) {
+            val s = buffer[i]
+            sumSq += s.toDouble() * s
+            val abs = kotlin.math.abs(s)
+            if (abs > speechPeak) speechPeak = abs
+        }
+        val rms = sqrt(sumSq / speechLength).toFloat()
+        if (rms < 0.002f || speechPeak < 0.005f) return
+
+        val desiredGain = (TARGET_RMS / rms).coerceIn(MIN_GAIN, MAX_GAIN)
+        val maxSafeGain = PEAK_CEILING / speechPeak
+        val gain = minOf(desiredGain, maxSafeGain)
+        if (kotlin.math.abs(gain - 1f) < 0.03f) return
+
+        for (i in 0 until speechLength) {
+            buffer[i] *= gain
+        }
+    }
+
+    private const val TARGET_RMS = 0.13f
+    private const val PEAK_CEILING = 0.92f
+    private const val MIN_GAIN = 0.45f
+    private const val MAX_GAIN = 2.4f
 }

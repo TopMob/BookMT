@@ -37,8 +37,13 @@ class HeuristicTextAnalyzer(
             }
         }
 
-        fun recordNarrationParagraph() {
+        fun recordNarrationParagraph(line: String) {
             consecutiveDialogueTurns = 0
+            if (SCENE_BREAK.matches(line.trim())) {
+                lastDialogueRole = null
+                hasFemale = false
+                hasMale = false
+            }
         }
 
         fun inferAlternating(): SpeakerRole {
@@ -71,8 +76,8 @@ class HeuristicTextAnalyzer(
                     parseDashDialogueLine(line, baseOffset + lineStart, text, lineStart, lineEnd, scene, segments)
                 } else {
                     val hadDialogue = parseQuotedLine(line, baseOffset + lineStart, text, lineStart, scene, segments)
-                    if (!hadDialogue && line.any(Char::isLetter)) {
-                        scene.recordNarrationParagraph()
+                    if (!hadDialogue && (line.any(Char::isLetter) || SCENE_BREAK.matches(line.trim()))) {
+                        scene.recordNarrationParagraph(line)
                     }
                 }
                 lineStart = lineEnd
@@ -153,8 +158,10 @@ class HeuristicTextAnalyzer(
             SpeakerRole.UNKNOWN_CHARACTER to null
         }
 
+        val selfRole = inferFromSelfSpeech(line)
         val role = when {
             beforeRole != SpeakerRole.UNKNOWN_CHARACTER -> beforeRole
+            selfRole != SpeakerRole.UNKNOWN_CHARACTER -> selfRole
             else -> {
                 val alternating = scene.inferAlternating()
                 if (alternating != SpeakerRole.UNKNOWN_CHARACTER) {
@@ -212,7 +219,12 @@ class HeuristicTextAnalyzer(
                 val before = fullText.substring((dialogueStartInFull - WINDOW).coerceAtLeast(0), dialogueStartInFull)
                 val after = fullText.substring(dialogueEndInFull, (dialogueEndInFull + WINDOW).coerceAtMost(fullText.length))
                 val (inferredRole, name) = inferFromContext("$before $after")
-                val role = if (inferredRole != SpeakerRole.UNKNOWN_CHARACTER) inferredRole else scene.inferAlternating()
+                val quoted = line.substring(i, end)
+                val role = when {
+                    inferredRole != SpeakerRole.UNKNOWN_CHARACTER -> inferredRole
+                    else -> inferFromSelfSpeech(quoted).takeIf { it != SpeakerRole.UNKNOWN_CHARACTER }
+                        ?: scene.inferAlternating()
+                }
                 scene.recordSpeaker(role)
                 out += TextSegment(
                     text = line.substring(i, end),
@@ -235,6 +247,38 @@ class HeuristicTextAnalyzer(
             if (text[k] in CLOSE_QUOTES) return k
         }
         return -1
+    }
+
+    /**
+     * Infers speaker gender from first-person Russian self-references inside the utterance itself
+     * (e.g. "— Я устала, прости." -> FEMALE, "— Я не хотел этого." -> MALE).
+     */
+    private fun inferFromSelfSpeech(speech: String): SpeakerRole {
+        val tokens = WORD_TOKEN.findAll(speech).map { it.value.lowercase() }.toList()
+        var female = 0
+        var male = 0
+        for (idx in tokens.indices) {
+            if (tokens[idx] != "я") continue
+            var next = idx + 1
+            var skipped = 0
+            while (next < tokens.size && skipped < 2 && tokens[next] in SELF_MODIFIERS) {
+                next++
+                skipped++
+            }
+            if (next >= tokens.size) continue
+            val w = tokens[next]
+            when {
+                w in RU_SELF_FEMALE || (w.length >= 5 && (w.endsWith("лась") || w.endsWith("ала") || w.endsWith("ела") || w.endsWith("ила") || w.endsWith("ыла") || w.endsWith("ула"))) ->
+                    female += 2
+                w in RU_SELF_MALE || (w.length >= 5 && w.endsWith("лся")) ->
+                    male += 2
+            }
+        }
+        return when {
+            female > male -> SpeakerRole.FEMALE_CHARACTER
+            male > female -> SpeakerRole.MALE_CHARACTER
+            else -> SpeakerRole.UNKNOWN_CHARACTER
+        }
     }
 
     private fun inferFromContext(context: String): Pair<SpeakerRole, String?> {
@@ -268,6 +312,27 @@ class HeuristicTextAnalyzer(
 
     private companion object {
         const val WINDOW = 64
+        val SCENE_BREAK = Regex("""^[*•—–\-~\s]{3,}$""")
+        val SELF_MODIFIERS = setOf(
+            "не", "уже", "же", "ведь", "просто", "так", "очень", "слишком", "совсем",
+            "больше", "никогда", "всегда", "только", "даже", "тоже", "лишь", "всё", "все", "тут", "здесь",
+        )
+        val RU_SELF_FEMALE = setOf(
+            "устала", "была", "могла", "смогла", "хотела", "захотела", "пошла", "пришла", "ушла",
+            "сказала", "думала", "подумала", "знала", "видела", "слышала", "решила", "поняла",
+            "забыла", "взяла", "дала", "ждала", "любила", "боялась", "надеялась", "пыталась",
+            "старалась", "вернулась", "осталась", "готова", "рада", "сама", "должна", "уверена",
+            "права", "виновата", "согласна", "счастлива", "одна", "жива", "больна", "здорова",
+            "занята", "свободна", "вынуждена", "способна", "намерена", "благодарна",
+        )
+        val RU_SELF_MALE = setOf(
+            "устал", "был", "мог", "смог", "хотел", "захотел", "пошёл", "пошел", "пришёл", "пришел",
+            "ушёл", "ушел", "сказал", "думал", "подумал", "знал", "видел", "слышал", "решил", "понял",
+            "забыл", "взял", "дал", "ждал", "любил", "боялся", "надеялся", "пытался", "старался",
+            "вернулся", "остался", "готов", "рад", "сам", "должен", "уверен", "прав", "виноват",
+            "согласен", "счастлив", "один", "жив", "болен", "здоров", "занят", "свободен",
+            "вынужден", "способен", "намерен", "благодарен",
+        )
         val OPEN_QUOTES = setOf('"', '“', '«')
         val CLOSE_QUOTES = setOf('"', '”', '»')
 

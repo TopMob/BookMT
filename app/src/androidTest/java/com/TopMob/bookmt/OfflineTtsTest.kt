@@ -22,24 +22,23 @@ class OfflineTtsTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test fun bothBundledRussianVoicesProduceAudio() {
-        for (voice in listOf(DefaultVoices.female, DefaultVoices.male)) {
-            val runtime = OnnxTtsEngine.createBundledRuntime(context, voice)
-            try {
-                assertEquals(22050, runtime.sampleRate())
+        val session = OnnxTtsEngine.createBundledSession(context)
+        try {
+            for (voice in listOf(DefaultVoices.female, DefaultVoices.male)) {
                 val start = System.nanoTime()
-                val audio = runtime.generate(
+                val audio = session.synthesize(
                     text = "Добрый вечер. За окном тихо шелестели деревья, и начиналась новая история.",
-                    sid = voice.speakerId,
-                    speed = voice.speed,
+                    voice = voice,
+                    language = "ru",
+                    isCancelled = { false },
                 )
-                assertEquals(22050, audio.sampleRate)
+                assertEquals(44_100, audio.sampleRate)
                 assertTrue(audio.samples.size > audio.sampleRate)
                 assertTrue(audio.samples.all { it.isFinite() })
                 assertTrue(audio.samples.any { kotlin.math.abs(it) > 0.01f })
-                assertTrue(audio.save(File(context.cacheDir, "${voice.id}.wav").absolutePath))
                 Log.i("OfflineTtsTest", "${voice.id}: ${audio.samples.size / audio.sampleRate.toFloat()}s audio in ${(System.nanoTime() - start) / 1e9}s")
-            } finally { runtime.release() }
-        }
+            }
+        } finally { session.release() }
     }
 
     @Test fun foregroundPlaybackPausesResumesAndStops() {

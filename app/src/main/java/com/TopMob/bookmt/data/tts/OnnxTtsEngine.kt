@@ -18,7 +18,7 @@ import kotlinx.coroutines.sync.withLock
 class OnnxTtsEngine(
     private val context: Context,
     private val dispatchers: DispatcherProvider,
-    private val backendResolver: (VoiceProfile) -> TtsModelBackend = { BundledPiperPairBackend() },
+    private val backendResolver: (VoiceProfile) -> TtsModelBackend = { BundledTeraTtsBackend() },
 ) : TtsEngine {
     constructor(
         context: Context,
@@ -37,6 +37,9 @@ class OnnxTtsEngine(
     @Volatile private var stopped = true
     @Volatile private var paused = false
     private val audioLock = Any()
+    private val audioCache = object : LinkedHashMap<CachedAudioKey, SynthesizedAudio>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CachedAudioKey, SynthesizedAudio>?) = size > 6
+    }
     private var track: AudioTrack? = null
     private var trackFramesWritten = 0L
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -83,6 +86,7 @@ class OnnxTtsEngine(
                 if (session != null && activeBackend?.descriptor?.id != nextBackend.descriptor.id) {
                     session?.release()
                     session = null
+                    synchronized(audioCache) { audioCache.clear() }
                 }
                 activeBackend = nextBackend
                 if (session == null) session = nextBackend.createSession(context)
@@ -115,31 +119,85 @@ class OnnxTtsEngine(
                 }.map { (segment, normalized) ->
                     awaitUnpaused()
                     val voice = voices.voiceFor(segment.role)
-                    val job = currentCoroutineContext()[Job]!!
-                    val audio = activeSession.synthesize(
+                    val cacheKey = CachedAudioKey(
+                        startOffset = segment.startOffset,
                         text = normalized.text,
-                        voice = voice,
-                        language = normalized.language,
-                    ) { stopped || !job.isActive }
-                    ensureRunning()
-                    check(audio.samples.isNotEmpty()) { context.getString(R.string.tts_error_empty_audio) }
-                    segment to audio
+                        voiceId = voice.id,
+                        speed = voice.speed,
+                        pauseAfterMs = segment.pauseAfterMs,
+                    )
+                    val cached = synchronized(audioCache) { audioCache[cacheKey] }
+                    if (cached != null) {
+                        return@map segment to cached
+                    }
+                    val job = currentCoroutineContext()[Job]!!
+                    val clauses = if (activeBackend?.descriptor?.kind == TtsModelKind.TERATTS) {
+                        listOf(SpeechClause(normalized.text, segment.pauseAfterMs))
+                    } else {
+                        splitIntoSpeechClauses(normalized.text, segment.pauseAfterMs)
+                    }
+                    var sampleRate = 0
+                    val renderedChunks = ArrayList<FloatArray>(clauses.size)
+                    val speedFactor = voice.speed.coerceIn(0.5f, 2.0f)
+                    for (clause in clauses) {
+                        val audio = activeSession.synthesize(
+                            text = clause.text,
+                            voice = voice,
+                            language = normalized.language,
+                        ) { stopped || !job.isActive }
+                        ensureRunning()
+                        if (audio.samples.isNotEmpty()) {
+                            sampleRate = audio.sampleRate
+                            val scaledPause = (clause.pauseAfterMs / speedFactor).toInt()
+                            val trimmed = SpeechAudio.trimAndPad(
+                                samples = audio.samples,
+                                rate = audio.sampleRate,
+                                pauseMs = scaledPause,
+                            )
+                            val speechSamples = (trimmed.size - (audio.sampleRate.toLong() * scaledPause.coerceIn(0, 3000) / 1000).toInt()).coerceAtLeast(0)
+                            SpeechAudio.normalizeLoudness(trimmed, speechSamples)
+                            renderedChunks += trimmed
+                        }
+                    }
+                    check(renderedChunks.isNotEmpty() && sampleRate > 0) {
+                        context.getString(R.string.tts_error_empty_audio)
+                    }
+                    val combined = if (renderedChunks.size == 1) {
+                        renderedChunks[0]
+                    } else {
+                        val total = renderedChunks.sumOf { it.size }
+                        FloatArray(total).also { out ->
+                            var pos = 0
+                            for (chunk in renderedChunks) {
+                                chunk.copyInto(out, pos)
+                                pos += chunk.size
+                            }
+                        }
+                    }
+                    val synthesized = SynthesizedAudio(combined, sampleRate)
+                    synchronized(audioCache) { audioCache[cacheKey] = synthesized }
+                    segment to synthesized
                 }.buffer(2).flowOn(dispatchers.default).collect { (segment, audio) ->
                     awaitUnpaused()
                     mutableState.update { it.copy(activeVoiceId = voices.voiceFor(segment.role).id,
                         currentSegment = segment, currentOffset = segment.startOffset) }
-                    play(SpeechAudio.trimAndPad(audio.samples, audio.sampleRate, segment.pauseAfterMs), audio.sampleRate)
+                    play(audio.samples, audio.sampleRate)
                     ensureRunning()
                 }
                 drainTrack()
                 mutableState.update { it.copy(status = TtsStatus.IDLE, currentSegment = null) }
-            } catch (e: Throwable) { fail(e); throw e }
+            } catch (e: Throwable) {
+                if (e !is CancellationException) {
+                    session?.release()
+                    session = null
+                }
+                fail(e)
+                throw e
+            }
             finally {
                 synchronized(audioLock) { track?.release(); track = null; trackFramesWritten = 0L }
                 if (receiverRegistered) { context.unregisterReceiver(noisyReceiver); receiverRegistered = false }
                 abandonFocus()
-                session?.release()
-                session = null
             }
         }
     }
@@ -255,7 +313,11 @@ class OnnxTtsEngine(
         cleanupScope.launch {
             nativeMutex.withLock {
                 // A new reader may have started before asynchronous cleanup acquires the lock.
-                if (generation == runtimeGeneration) { session?.release(); session = null }
+                if (generation == runtimeGeneration) {
+                    session?.release()
+                    session = null
+                    synchronized(audioCache) { audioCache.clear() }
+                }
             }
         }
     }
@@ -283,9 +345,98 @@ class OnnxTtsEngine(
     }
     companion object {
         /** Shared with the native smoke test to exercise the exact packaged configuration. */
-        fun createBundledRuntime(
-            context: Context,
-            voice: VoiceProfile = DefaultVoices.female,
-        ): OfflineTts = BundledPiperPairBackend.createRuntime(context, voice)
+        fun createBundledSession(context: Context): TtsSynthesisSession =
+            BundledTeraTtsBackend().createSession(context)
+    }
+}
+
+private data class CachedAudioKey(
+    val startOffset: Int,
+    val text: String,
+    val voiceId: String,
+    val speed: Float,
+    val pauseAfterMs: Int,
+)
+
+internal data class SpeechClause(
+    val text: String,
+    val pauseAfterMs: Int,
+)
+
+/**
+ * Splits a normalized sentence/segment into prosodic clauses so comma, colon, semicolon, dash,
+ * and inline sentence boundaries receive reliable acoustic pauses while UI highlighting remains
+ * anchored to the parent [TextSegment].
+ */
+internal fun splitIntoSpeechClauses(text: String, finalPauseMs: Int): List<SpeechClause> {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return emptyList()
+
+    val rawClauses = ArrayList<Pair<String, Int>>(4)
+    var clauseStart = 0
+    var i = 0
+    val len = trimmed.length
+
+    while (i < len) {
+        val c = trimmed[i]
+
+        // Inline dash ("слово — слово") after spoken words.
+        if ((c == '—' || c == '–') && i > clauseStart && trimmed[i - 1].isWhitespace()) {
+            val left = trimmed.substring(clauseStart, i).trim()
+            var afterDash = i + 1
+            while (afterDash < len && trimmed[afterDash].isWhitespace()) afterDash++
+            val hasRightWords = afterDash < len && trimmed.substring(afterDash).any(Char::isLetterOrDigit)
+            if (left.any(Char::isLetterOrDigit) && hasRightWords) {
+                val withComma = if (left.last() in ",:;!?….—–") left else "$left,"
+                rawClauses += withComma to 240
+                clauseStart = afterDash
+                i = afterDash
+                continue
+            }
+        }
+
+        if (c in ",:;!?….") {
+            var end = i + 1
+            while (end < len && trimmed[end] in ".!?…\"'»«”’‘›‹)]}") end++
+            val isBoundary = end == len || trimmed[end].isWhitespace()
+            if (isBoundary) {
+                val left = trimmed.substring(clauseStart, end).trim()
+                var nextStart = end
+                while (nextStart < len && trimmed[nextStart].isWhitespace()) nextStart++
+                val hasRightWords = nextStart < len && trimmed.substring(nextStart).any(Char::isLetterOrDigit)
+                if (left.any(Char::isLetterOrDigit) && hasRightWords) {
+                    val letters = left.count(Char::isLetterOrDigit)
+                    val pause = when (c) {
+                        ',' -> if (letters <= 4) 140 else 190
+                        ';', ':' -> 260
+                        '.', '!', '?', '…' -> 310
+                        else -> 180
+                    }
+                    rawClauses += left to pause
+                    clauseStart = nextStart
+                    i = nextStart
+                    continue
+                }
+            }
+        }
+        i++
+    }
+
+    val tail = trimmed.substring(clauseStart).trim()
+    if (tail.any(Char::isLetterOrDigit)) {
+        rawClauses += tail to finalPauseMs
+    } else if (rawClauses.isNotEmpty()) {
+        val last = rawClauses.removeAt(rawClauses.lastIndex)
+        val mergedText = if (tail.isEmpty()) last.first else "${last.first} $tail"
+        rawClauses += mergedText to finalPauseMs
+    } else {
+        return listOf(SpeechClause(trimmed, finalPauseMs))
+    }
+
+    return rawClauses.mapIndexed { index, (clauseText, pause) ->
+        SpeechClause(
+            text = clauseText,
+            pauseAfterMs = if (index == rawClauses.lastIndex) finalPauseMs else pause,
+        )
     }
 }

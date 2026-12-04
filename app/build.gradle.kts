@@ -78,7 +78,8 @@ ksp {
 }
 
 dependencies {
-    implementation(files(rootProject.file(".tts-cache/sherpa-onnx-1.13.8.aar")))
+    implementation(files(rootProject.file(".tts-cache/sherpa-onnx-1.13.8-slim.aar")))
+    implementation(libs.onnxruntime.android)
     // AndroidX core
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
@@ -142,22 +143,28 @@ dependencies {
 
 val verifyBundledTts by tasks.registering {
     doLast {
-        val model = rootProject.file(".tts-cache/assets/tts/piper-ru")
+        val model = rootProject.file(".tts-cache/assets/tts/teratts")
         val requiredFiles = listOf(
             ".ready",
-            "ru_RU-irina-medium.onnx",
-            "irina-tokens.txt",
-            "ru_RU-ruslan-medium.onnx",
-            "ruslan-tokens.txt",
+            "unicode_indexer.bin",
+            "models/duration_predictor.onnx",
+            "models/text_encoder.onnx",
+            "models/sampler_distilled_cfg3_8step.onnx",
+            "models/vocoder.onnx",
+            "styles/ru_f1/style_ttl.bin",
+            "styles/ru_f1/style_dp.bin",
+            "styles/ru_m1/style_ttl.bin",
+            "styles/ru_m1/style_dp.bin",
+            "ruaccent/dictionary/accents.bin",
+            "ruaccent/dictionary/yo_words.bin",
+            "ruaccent/nn/nn_accent/model.onnx",
+            "ruaccent/nn/nn_accent/vocab.txt",
         )
-        val espeakDir = model.resolve("espeak-ng-data")
         check(
             requiredFiles.all { model.resolve(it).isFile && model.resolve(it).length() > 0 } &&
-                espeakDir.isDirectory &&
-                (espeakDir.listFiles()?.isNotEmpty() == true) &&
-                rootProject.file(".tts-cache/sherpa-onnx-1.13.8.aar").isFile,
+                rootProject.file(".tts-cache/sherpa-onnx-1.13.8-slim.aar").isFile,
         ) {
-            "Bundled voices missing. Run: python tools/prepare_tts.py (development only)."
+            "Bundled TeraTTSv2 voices missing. Run: python tools/prepare_tts.py (development only)."
         }
     }
 }

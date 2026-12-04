@@ -22,6 +22,7 @@
 
 # JNI reads these Kotlin configuration properties by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
+-keep class ai.onnxruntime.** { *; }
 # sherpa-onnx JNI resolves invoke([F)Ljava/lang/Integer; via GetMethodID on the callback.
 -keep class com.TopMob.bookmt.data.tts.SherpaCancelCallback {
     public java.lang.Integer invoke(float[]);

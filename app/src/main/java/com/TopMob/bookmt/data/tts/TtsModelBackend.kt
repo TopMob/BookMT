@@ -12,8 +12,9 @@ import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
 import java.io.FileOutputStream
 
-/** Supported offline TTS architectures backed by sherpa-onnx. */
+/** Supported offline TTS architectures. */
 enum class TtsModelKind {
+    TERATTS,
     PIPER_PAIR,
     VITS_PIPER,
     KOKORO,

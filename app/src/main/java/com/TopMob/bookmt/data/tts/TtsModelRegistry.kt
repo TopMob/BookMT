@@ -48,7 +48,7 @@ class TtsModelRegistry @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val dispatchers: DispatcherProvider,
 ) {
-    private val bundledBackend = BundledPiperPairBackend()
+    private val bundledBackend = BundledTeraTtsBackend()
     private val modelsRootDir = File(context.filesDir, MODELS_DIR_NAME)
     private val mutex = Mutex()
     private val diskLock = Any()
@@ -661,6 +661,7 @@ class TtsModelRegistry @Inject constructor(
                 lexiconRel.split(',').filter { it.isNotBlank() }.joinToString(",") { File(modelDir, it).absolutePath }
             }
             return when (kind) {
+                TtsModelKind.TERATTS -> BundledTeraTtsBackend()
                 TtsModelKind.PIPER_PAIR, TtsModelKind.VITS_PIPER -> VitsPiperTtsBackend(
                     descriptor = descriptor,
                     dataDir = resolvedDataDir,

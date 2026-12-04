@@ -4,7 +4,7 @@ import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 
 import com.TopMob.bookmt.core.common.DispatcherProvider
-import com.TopMob.bookmt.data.tts.BundledPiperPairBackend
+import com.TopMob.bookmt.data.tts.BundledTeraTtsBackend
 import com.TopMob.bookmt.data.tts.HeuristicTextAnalyzer
 import com.TopMob.bookmt.data.tts.OnnxTtsEngine
 import com.TopMob.bookmt.data.tts.TtsModelBackend
@@ -28,7 +28,7 @@ object TtsModule {
 
     @Provides
     @Singleton
-    fun provideTtsModelBackend(): TtsModelBackend = BundledPiperPairBackend()
+    fun provideTtsModelBackend(): TtsModelBackend = BundledTeraTtsBackend()
 
     @Provides
     @Singleton

@@ -1,107 +1,312 @@
-"""Prepare bundled offline voices. Development tool; never runs in the Android app.
+"""Prepare bundled offline voices (TeraTTSv2 + RUAccent). Development tool; never runs in the Android app.
 
-Usage: python tools/prepare_tts.py [--offline]
+Usage: python tools/prepare_tts.py [--offline] [--skip-large-ruaccent]
 Downloads are pinned by SHA-256. Keep .tts-cache to build without a network.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
+import gzip
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 import shutil
-import tarfile
+import struct
+import subprocess
 import urllib.request
+import zipfile
+
+import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".tts-cache"
 FILES = json.loads((Path(__file__).with_name("tts-downloads.json")).read_text())
+TERATTS = json.loads((Path(__file__).with_name("teratts-downloads.json")).read_text())
+TERATTS_CACHE = CACHE / "teratts"
 
-PIPER_VOICES = (
-    (
-        "vits-piper-ru_RU-irina-medium.tar.bz2",
-        "vits-piper-ru_RU-irina-medium",
-        "ru_RU-irina-medium.onnx",
-        "irina-tokens.txt",
-        "irina-MODEL_CARD",
-        True,  # extract shared espeak-ng-data once
-    ),
-    (
-        "vits-piper-ru_RU-ruslan-medium.tar.bz2",
-        "vits-piper-ru_RU-ruslan-medium",
-        "ru_RU-ruslan-medium.onnx",
-        "ruslan-tokens.txt",
-        "ruslan-MODEL_CARD",
-        False,
-    ),
+CURL = shutil.which("curl.exe") or shutil.which("curl")
+
+# Large optional RUAccent neural models (500 MB) — downloaded unless --skip-large-ruaccent is passed.
+LARGE_RUACCENT_PREFIXES = (
+    "ruaccent/nn/nn_omograph/",
+    "ruaccent/nn/nn_stress_usage_predictor/",
+    "ruaccent/nn/nn_yo_homograph_resolver/",
 )
 
 
-def digest(path):
+def digest(path: Path) -> str:
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def safe_extract_file(archive, member, dest_path):
-    if not member.isfile() or member.size > 200 * 1024 * 1024:
-        raise SystemExit(f"Unexpected archive entry: {member.name}")
-    dest_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = dest_path.with_name(dest_path.name + ".part")
-    with archive.extractfile(member) as source, temporary.open("wb") as out:
-        shutil.copyfileobj(source, out)
-    temporary.replace(dest_path)
+def reuse_legacy_cache(target: Path, sha256: str) -> bool:
+    if target.exists():
+        return True
+    legacy_map = {
+        "accents.json.gz": CACHE / "ruaccent-accents.json.gz",
+        "yo_words.json.gz": CACHE / "ruaccent-yo_words.json.gz",
+    }
+    candidate = legacy_map.get(target.name)
+    if candidate and candidate.is_file() and digest(candidate) == sha256:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(candidate, target)
+        print(f"Reused cached {candidate.name} -> {target.relative_to(CACHE)}", flush=True)
+        return True
+    return False
+
+
+def download_file(url: str, temporary: Path) -> None:
+    if CURL:
+        for attempt in range(1, 13):
+            cmd = [
+                CURL,
+                "-fSL",
+                "--http1.1",
+                "--retry", "3",
+                "--retry-delay", "2",
+                "--speed-limit", "4096",
+                "--speed-time", "30",
+                "--connect-timeout", "30",
+                "-C", "-",
+                "-o", str(temporary),
+                url,
+            ]
+            result = subprocess.run(cmd, capture_output=True, text=True)
+            if result.returncode == 0:
+                return
+            if attempt == 12:
+                raise RuntimeError(f"curl failed ({result.returncode}): {result.stderr[-500:].strip()}")
+            print(f"Retry {attempt}/12 for {temporary.name} (exit {result.returncode})", flush=True)
+        return
+
+    with urllib.request.urlopen(url, timeout=180) as response, temporary.open("wb") as out:
+        shutil.copyfileobj(response, out, 1 << 20)
+
+
+def fetch(target: Path, url: str, size: int, sha256: str, offline: bool) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    reuse_legacy_cache(target, sha256)
+    if not target.exists():
+        if offline:
+            raise SystemExit(f"Missing {target}; run once without --offline.")
+        temporary = target.with_name(target.name + ".part")
+        print(f"Downloading {target.relative_to(CACHE)} ({size / 1e6:.1f} MB)", flush=True)
+        try:
+            download_file(url, temporary)
+        except Exception:
+            if temporary.exists() and temporary.stat().st_size == 0:
+                temporary.unlink()
+            raise
+        actual = digest(temporary)
+        if actual != sha256:
+            temporary.unlink(missing_ok=True)
+            raise SystemExit(f"SHA-256 mismatch for {target.name}: got {actual}, expected {sha256}")
+        temporary.replace(target)
+    if target.stat().st_size != size or digest(target) != sha256:
+        raise SystemExit(f"Invalid cached file: {target}. Remove it and retry.")
+
+
+def build_slim_sherpa_aar(src_aar: Path, dst_aar: Path) -> None:
+    """Strip bundled libonnxruntime.so from sherpa-onnx AAR so onnxruntime-android owns it."""
+    if dst_aar.exists() and dst_aar.stat().st_mtime >= src_aar.stat().st_mtime:
+        return
+    temporary = dst_aar.with_name(dst_aar.name + ".part")
+    with zipfile.ZipFile(src_aar, "r") as zin, zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            if info.filename.endswith("/libonnxruntime.so"):
+                continue
+            zout.writestr(info, zin.read(info.filename))
+    temporary.replace(dst_aar)
+    print(f"Built slim AAR: {dst_aar.name}", flush=True)
+
+
+def write_accents_bin(src_gz: Path, dst_bin: Path) -> None:
+    """Write sorted mmap-friendly binary table (BMTA) for RUAccent accents dictionary."""
+    if dst_bin.exists() and dst_bin.stat().st_mtime >= src_gz.stat().st_mtime:
+        return
+    with gzip.open(src_gz, "rt", encoding="utf-8") as f:
+        data = json.load(f)
+    data["о"] = "+о"
+
+    records = []
+    for key, accented in data.items():
+        key_bytes = key.encode("utf-8")
+        if len(key_bytes) > 255:
+            continue
+        positions = []
+        plain_index = 0
+        for ch in accented:
+            if ch == "+":
+                if plain_index <= 255:
+                    positions.append(plain_index)
+            else:
+                plain_index += 1
+        if not positions:
+            continue
+        records.append((key_bytes, bytes([len(positions)] + positions)))
+
+    records.sort(key=lambda item: item[0])
+    count = len(records)
+    header_size = 8 + count * 4
+    offsets = bytearray(count * 4)
+    body = bytearray()
+    for i, (key_bytes, pos_bytes) in enumerate(records):
+        struct.pack_into("<I", offsets, i * 4, header_size + len(body))
+        body.append(len(key_bytes))
+        body.extend(key_bytes)
+        body.extend(pos_bytes)
+
+    dst_bin.parent.mkdir(parents=True, exist_ok=True)
+    temporary = dst_bin.with_name(dst_bin.name + ".part")
+    with temporary.open("wb") as out:
+        out.write(b"BMTA")
+        out.write(struct.pack("<I", count))
+        out.write(offsets)
+        out.write(body)
+    temporary.replace(dst_bin)
+    print(f"Built {dst_bin.name}: {count} entries ({dst_bin.stat().st_size / 1e6:.1f} MB)", flush=True)
+
+
+def write_string_map_bin(src_gz: Path, dst_bin: Path) -> None:
+    """Write sorted mmap-friendly string->string binary table (BMTM)."""
+    if dst_bin.exists() and dst_bin.stat().st_mtime >= src_gz.stat().st_mtime:
+        return
+    with gzip.open(src_gz, "rt", encoding="utf-8") as f:
+        data = json.load(f)
+
+    records = []
+    for key, val in data.items():
+        kb = key.encode("utf-8")
+        vb = val.encode("utf-8")
+        if len(kb) <= 255 and len(vb) <= 255:
+            records.append((kb, vb))
+
+    records.sort(key=lambda item: item[0])
+    count = len(records)
+    header_size = 8 + count * 4
+    offsets = bytearray(count * 4)
+    body = bytearray()
+    for i, (kb, vb) in enumerate(records):
+        struct.pack_into("<I", offsets, i * 4, header_size + len(body))
+        body.append(len(kb))
+        body.extend(kb)
+        body.append(len(vb))
+        body.extend(vb)
+
+    dst_bin.parent.mkdir(parents=True, exist_ok=True)
+    temporary = dst_bin.with_name(dst_bin.name + ".part")
+    with temporary.open("wb") as out:
+        out.write(b"BMTM")
+        out.write(struct.pack("<I", count))
+        out.write(offsets)
+        out.write(body)
+    temporary.replace(dst_bin)
+    print(f"Built {dst_bin.name}: {count} entries ({dst_bin.stat().st_size / 1e6:.1f} MB)", flush=True)
+
+
+def copy_if_changed(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if dst.exists() and dst.stat().st_size == src.stat().st_size and dst.stat().st_mtime >= src.stat().st_mtime:
+        return
+    shutil.copy2(src, dst)
+
+
+def stage_teratts_assets() -> None:
+    dest = CACHE / "assets" / "tts" / "teratts"
+    dest.mkdir(parents=True, exist_ok=True)
+    marker = dest / ".ready"
+    marker.unlink(missing_ok=True)
+
+    # 1. Core ONNX models
+    for name in (
+        "duration_predictor.onnx",
+        "text_encoder.onnx",
+        "sampler_distilled_cfg3_8step.onnx",
+        "vocoder.onnx",
+    ):
+        copy_if_changed(TERATTS_CACHE / "models" / name, dest / "models" / name)
+
+    # 2. unicode_indexer.bin (65536 little-endian int32s)
+    indexer_src = TERATTS_CACHE / "unicode_indexer.json"
+    indexer_dst = dest / "unicode_indexer.bin"
+    if not indexer_dst.exists() or indexer_dst.stat().st_mtime < indexer_src.stat().st_mtime:
+        table = json.loads(indexer_src.read_text(encoding="utf-8"))
+        assert len(table) == 65536
+        indexer_dst.write_bytes(struct.pack("<65536i", *table))
+
+    # 3. Voice styles converted from .npy to raw float32 .bin
+    styles_src = TERATTS_CACHE / "styles"
+    for voice_dir in sorted(styles_src.iterdir()):
+        if not voice_dir.is_dir():
+            continue
+        for stem, expected_shape in (("style_ttl", (1, 50, 256)), ("style_dp", (1, 8, 16))):
+            npy_path = voice_dir / f"{stem}.npy"
+            bin_path = dest / "styles" / voice_dir.name / f"{stem}.bin"
+            if not bin_path.exists() or bin_path.stat().st_mtime < npy_path.stat().st_mtime:
+                arr = np.load(npy_path).astype("<f4", copy=False)
+                if arr.shape != expected_shape:
+                    raise SystemExit(f"Unexpected shape for {npy_path}: {arr.shape}")
+                bin_path.parent.mkdir(parents=True, exist_ok=True)
+                bin_path.write_bytes(arr.tobytes(order="C"))
+
+    # 4. RUAccent compact dictionaries + char accent model
+    dict_src = TERATTS_CACHE / "ruaccent" / "dictionary"
+    dict_dst = dest / "ruaccent" / "dictionary"
+    write_accents_bin(dict_src / "accents.json.gz", dict_dst / "accents.bin")
+    write_string_map_bin(dict_src / "yo_words.json.gz", dict_dst / "yo_words.bin")
+    for name in ("model.onnx", "vocab.txt", "config.json"):
+        copy_if_changed(
+            TERATTS_CACHE / "ruaccent" / "nn" / "nn_accent" / name,
+            dest / "ruaccent" / "nn" / "nn_accent" / name,
+        )
+
+    # 5. Remove legacy piper-ru & supertonic-3 assets so APK only bundles TeraTTSv2
+    for legacy_name in ("piper-ru", "supertonic-3"):
+        legacy = CACHE / "assets" / "tts" / legacy_name
+        if legacy.exists():
+            shutil.rmtree(legacy)
+
+    marker.write_text(TERATTS["commit"], encoding="ascii")
+    print(f"Offline TeraTTSv2 assets ready: {dest}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
+    parser.add_argument(
+        "--skip-large-ruaccent",
+        action="store_true",
+        help="Skip downloading the 500 MB optional RUAccent omograph/stress_usage/yo ONNX models",
+    )
     args = parser.parse_args()
     CACHE.mkdir(exist_ok=True)
-    for entry in FILES:
-        target = CACHE / entry["file"]
-        if not target.exists():
-            if args.offline:
-                raise SystemExit(f"Missing {target}; run once without --offline.")
-            temporary = target.with_suffix(target.suffix + ".part")
-            print(f"Downloading {entry['file']}", flush=True)
-            with urllib.request.urlopen(entry["url"], timeout=180) as response, temporary.open("wb") as out:
-                shutil.copyfileobj(response, out)
-            if digest(temporary) != entry["sha256"]:
-                temporary.unlink()
-                raise SystemExit(f"SHA-256 mismatch: {target.name}")
-            temporary.replace(target)
-        if target.stat().st_size != entry["bytes"] or digest(target) != entry["sha256"]:
-            raise SystemExit(f"Invalid cached file: {target}. Remove it and retry.")
 
-    # Clean out any legacy supertonic assets so APK stays lean.
-    legacy = CACHE / "assets" / "tts" / "supertonic-3"
-    if legacy.exists():
-        shutil.rmtree(legacy)
+    # Always ensure sherpa-onnx AAR is present (used for user-imported local models).
+    sherpa_entry = next(e for e in FILES if e["file"] == "sherpa-onnx-1.13.8.aar")
+    fetch(CACHE / sherpa_entry["file"], sherpa_entry["url"], sherpa_entry["bytes"], sherpa_entry["sha256"], args.offline)
+    build_slim_sherpa_aar(CACHE / sherpa_entry["file"], CACHE / "sherpa-onnx-1.13.8-slim.aar")
 
-    destination = CACHE / "assets" / "tts" / "piper-ru"
-    destination.mkdir(parents=True, exist_ok=True)
-    marker = destination / ".ready"
-    marker.unlink(missing_ok=True)
+    teratts_entries = [
+        entry
+        for entry in TERATTS["files"]
+        if not (args.skip_large_ruaccent and entry["path"].startswith(LARGE_RUACCENT_PREFIXES))
+    ]
 
-    for archive_name, prefix, onnx_name, tokens_out, card_out, extract_espeak in PIPER_VOICES:
-        with tarfile.open(CACHE / archive_name, "r:bz2") as archive:
-            safe_extract_file(archive, archive.getmember(f"{prefix}/{onnx_name}"), destination / onnx_name)
-            safe_extract_file(archive, archive.getmember(f"{prefix}/tokens.txt"), destination / tokens_out)
-            safe_extract_file(archive, archive.getmember(f"{prefix}/MODEL_CARD"), destination / card_out)
-            if extract_espeak:
-                espeak_prefix = f"{prefix}/espeak-ng-data/"
-                espeak_dest = destination / "espeak-ng-data"
-                if espeak_dest.exists():
-                    shutil.rmtree(espeak_dest)
-                for member in archive.getmembers():
-                    if not member.name.startswith(espeak_prefix) or not member.isfile():
-                        continue
-                    rel = PurePosixPath(member.name[len(espeak_prefix):])
-                    if rel.is_absolute() or ".." in rel.parts:
-                        raise SystemExit(f"Unsafe archive path: {member.name}")
-                    safe_extract_file(archive, member, espeak_dest.joinpath(*rel.parts))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = {
+            pool.submit(
+                fetch,
+                TERATTS_CACHE / entry["path"],
+                entry["url"],
+                entry["bytes"],
+                entry["sha256"],
+                args.offline,
+            ): entry["path"]
+            for entry in teratts_entries
+        }
+        for future in as_completed(futures):
+            future.result()
 
-    combined = ":".join(entry["sha256"] for entry in FILES[1:])
-    marker.write_text(combined, encoding="ascii")
-    print(f"Offline TTS assets ready: {destination}")
+    stage_teratts_assets()
 
 
 if __name__ == "__main__":

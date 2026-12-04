@@ -12,4 +12,33 @@ class SpeechAudioTest {
         assertTrue(output.takeLast(300).all { it == 0f })
         assertEquals(40 + 500 + 70 + 300, output.size)
     }
+
+    @Test fun splitsCommasColonsAndInlineSentencesWithDistinctPauses() {
+        val clauses = splitIntoSpeechClauses(
+            text = "То и дело долетали команды Амдира, холм, на который поднялся Денетор с лучниками и копейщиками, озарялся кольцом огня.",
+            finalPauseMs = 320,
+        )
+        assertEquals(
+            listOf(
+                SpeechClause("То и дело долетали команды Амдира,", 190),
+                SpeechClause("холм,", 140),
+                SpeechClause("на который поднялся Денетор с лучниками и копейщиками,", 190),
+                SpeechClause("озарялся кольцом огня.", 320),
+            ),
+            clauses,
+        )
+
+        val colonClauses = splitIntoSpeechClauses(
+            text = "Стало темно: огненную завесу быстро затоптали, вперёд рванули волколаки.",
+            finalPauseMs = 650,
+        )
+        assertEquals(
+            listOf(
+                SpeechClause("Стало темно:", 260),
+                SpeechClause("огненную завесу быстро затоптали,", 190),
+                SpeechClause("вперёд рванули волколаки.", 650),
+            ),
+            colonClauses,
+        )
+    }
 }
