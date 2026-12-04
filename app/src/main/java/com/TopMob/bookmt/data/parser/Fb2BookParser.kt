@@ -12,7 +12,9 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import org.xmlpull.v1.XmlPullParser
+import java.io.BufferedInputStream
 import java.io.InputStream
+import java.util.zip.ZipInputStream
 
 /**
  * FictionBook 2 (.fb2) parser. FB2 is an XML format; we stream it with [XmlPullParser] (no full DOM
@@ -35,13 +37,15 @@ class Fb2BookParser(
             BookFormat.fromMimeType(mimeType) == BookFormat.FB2
 
     override suspend fun parseMetadata(input: InputStream, fileName: String): BookMetadata =
-        withContext(dispatchers.io) { Fb2MetadataReader.parse(input, fileName) }
+        withContext(dispatchers.io) {
+            openFb2Stream(input).use { Fb2MetadataReader.parse(it, fileName) }
+        }
 
     override suspend fun parse(input: InputStream, fileName: String): BookContent =
         withContext(dispatchers.io) {
-            val parsed = parseInternal(input, metadataOnly = false)
+            val parsed = openFb2Stream(input).use { parseInternal(it, metadataOnly = false) }
             assembleContent(
-                title = parsed.title.ifBlank { fileName.substringBeforeLast('.') },
+                title = parsed.title.ifBlank { stripFb2Extension(fileName) },
                 author = parsed.author,
                 rawChapters = parsed.chapters.ifEmpty {
                     listOf(RawChapter("Body", parsed.fallbackBody.toString()))
@@ -50,7 +54,9 @@ class Fb2BookParser(
         }
 
     override suspend fun parseTo(input: InputStream, fileName: String, destination: com.TopMob.bookmt.domain.parser.BookContentDestination): BookContent =
-        withContext(dispatchers.io) { StructuredFb2.parse(input, fileName, destination) }
+        withContext(dispatchers.io) {
+            openFb2Stream(input).use { StructuredFb2.parse(it, fileName, destination) }
+        }
 
     private suspend fun parseInternal(input: InputStream, metadataOnly: Boolean): Parsed {
         return try {
@@ -164,4 +170,48 @@ class Fb2BookParser(
         val chapters: List<RawChapter>,
         val fallbackBody: StringBuilder,
     )
+}
+
+internal fun stripFb2Extension(fileName: String): String {
+    val lower = fileName.lowercase()
+    return when {
+        lower.endsWith(".fb2.zip") -> fileName.dropLast(8)
+        else -> fileName.substringBeforeLast('.')
+    }
+}
+
+/**
+ * Transparently unwraps `.fb2.zip` archives (detected by ZIP magic bytes `PK\x03\x04`) to the
+ * inner `.fb2` entry stream; plain XML `.fb2` streams are passed through unchanged.
+ */
+internal fun openFb2Stream(input: InputStream): InputStream {
+    val buffered = if (input.markSupported()) input else BufferedInputStream(input)
+    buffered.mark(4)
+    val header = ByteArray(4)
+    val read = buffered.read(header)
+    buffered.reset()
+    val isZip = read == 4 &&
+        header[0] == 0x50.toByte() &&
+        header[1] == 0x4B.toByte() &&
+        header[2] == 0x03.toByte() &&
+        header[3] == 0x04.toByte()
+    if (!isZip) return buffered
+
+    val zip = ZipInputStream(buffered)
+    try {
+        while (true) {
+            val entry = zip.nextEntry ?: break
+            val name = entry.name
+            if (!entry.isDirectory && !name.startsWith("__MACOSX/") && name.lowercase().endsWith(".fb2")) {
+                return zip
+            }
+        }
+        zip.close()
+        throw BookParseException("ZIP archive does not contain an FB2 file")
+    } catch (e: BookParseException) {
+        throw e
+    } catch (e: Exception) {
+        runCatching { zip.close() }
+        throw BookParseException("Failed to open FB2 ZIP archive", e)
+    }
 }

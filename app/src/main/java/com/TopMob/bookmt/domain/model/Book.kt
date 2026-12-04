@@ -38,7 +38,14 @@ data class Book(
     val listeningPosition: Int = 0,
     val listeningAnchor: String? = null,
     val contentRevision: Int = 2,
+    val series: String? = null,
+    val seriesNumber: Int? = null,
 ) {
+    /** Formatted series badge, e.g. "Ведьмак #1", or null if not part of a series. */
+    val seriesLabel: String?
+        get() = series?.trim()?.takeIf { it.isNotEmpty() }?.let { name ->
+            if (seriesNumber != null && seriesNumber > 0) "$name #$seriesNumber" else name
+        }
     /** Progress expressed as a 0..100 integer for UI badges. */
     val progressPercent: Int get() = (progress.coerceIn(0f, 1f) * 100).toInt()
 

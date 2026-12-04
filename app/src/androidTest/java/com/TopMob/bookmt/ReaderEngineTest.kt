@@ -59,7 +59,7 @@ class ReaderEngineTest {
                     db.version = version
                 }
                 val db = Room.databaseBuilder(context, BookMTDatabase::class.java, name)
-                    .addMigrations(BookMTDatabase.MIGRATION_1_2, BookMTDatabase.MIGRATION_2_3).build()
+                    .addMigrations(BookMTDatabase.MIGRATION_1_2, BookMTDatabase.MIGRATION_2_3, BookMTDatabase.MIGRATION_3_4).build()
                 try {
                     val book = db.bookDao().getById(42)!!
                     assertEquals(77, book.lastReadPosition); assertTrue(book.completed); assertEquals(1, book.contentRevision)

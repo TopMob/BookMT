@@ -26,6 +26,7 @@ fun BookEntity.toDomain(): Book = Book(
     totalReadingTimeMs = totalReadingTimeMs,
     completed = completed, positionAnchor = positionAnchor, listeningPosition = listeningPosition,
     listeningAnchor = listeningAnchor, contentRevision = contentRevision,
+    series = series, seriesNumber = seriesNumber,
 )
 
 fun Book.toEntity(): BookEntity = BookEntity(
@@ -45,6 +46,7 @@ fun Book.toEntity(): BookEntity = BookEntity(
     totalReadingTimeMs = totalReadingTimeMs,
     completed = completed, positionAnchor = positionAnchor, listeningPosition = listeningPosition,
     listeningAnchor = listeningAnchor, contentRevision = contentRevision,
+    series = series, seriesNumber = seriesNumber,
 )
 
 /* ---- Bookmark <-> BookmarkEntity ---- */

@@ -63,6 +63,8 @@ data class BookMetadata(
     val author: String? = null,
     val coverImageBytes: ByteArray? = null,
     val description: String? = null,
+    val series: String? = null,
+    val seriesNumber: Int? = null,
 ) {
     // ByteArray needs structural equality overrides to behave correctly in data-class comparisons.
     override fun equals(other: Any?): Boolean {
@@ -70,6 +72,7 @@ data class BookMetadata(
         if (other !is BookMetadata) return false
         return title == other.title &&
             author == other.author && description == other.description &&
+            series == other.series && seriesNumber == other.seriesNumber &&
             coverImageBytes.contentEqualsNullable(other.coverImageBytes)
     }
 
@@ -78,6 +81,8 @@ data class BookMetadata(
         result = 31 * result + (author?.hashCode() ?: 0)
         result = 31 * result + (coverImageBytes?.contentHashCode() ?: 0)
         result = 31 * result + (description?.hashCode() ?: 0)
+        result = 31 * result + (series?.hashCode() ?: 0)
+        result = 31 * result + (seriesNumber ?: 0)
         return result
     }
 }

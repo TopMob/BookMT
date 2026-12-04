@@ -82,6 +82,8 @@ class BookRepositoryImpl(
                 title = metadata.title,
                 description = metadata.description,
                 author = metadata.author,
+                series = metadata.series,
+                seriesNumber = metadata.seriesNumber,
                 format = parser.format.takeIf { it != BookFormat.UNKNOWN }
                     ?: BookFormat.fromFileName(fileName),
                 addedTimestamp = now(),
@@ -171,11 +173,13 @@ class BookRepositoryImpl(
         description: String?,
         coverImagePath: String?,
         tags: List<String>,
+        series: String?,
+        seriesNumber: Int?,
     ) {
         withContext(dispatchers.io) {
             assets.withAssetLock {
                 val previous = bookDao.getById(bookId)?.coverImagePath
-                bookDao.updateMetadata(bookId, title, author, description, coverImagePath, tags)
+                bookDao.updateMetadata(bookId, title, author, description, coverImagePath, tags, series, seriesNumber)
                 if (previous != coverImagePath) assets.deleteUnreferencedCover(previous)
             }
         }

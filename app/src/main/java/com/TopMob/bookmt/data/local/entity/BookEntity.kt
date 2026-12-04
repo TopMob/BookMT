@@ -64,4 +64,6 @@ data class BookEntity(
     @ColumnInfo(name = "listening_position", defaultValue = "0") val listeningPosition: Int = 0,
     @ColumnInfo(name = "listening_anchor") val listeningAnchor: String? = null,
     @ColumnInfo(name = "content_revision", defaultValue = "1") val contentRevision: Int = 1,
+    @ColumnInfo(name = "series") val series: String? = null,
+    @ColumnInfo(name = "series_number") val seriesNumber: Int? = null,
 )

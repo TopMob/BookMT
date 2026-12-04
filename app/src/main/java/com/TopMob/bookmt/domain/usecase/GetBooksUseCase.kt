@@ -35,6 +35,10 @@ class GetBooksUseCase @Inject constructor(
         BookSortOrder.RECENTLY_READ -> compareBy { it.lastReadTimestamp }
         BookSortOrder.TITLE -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         BookSortOrder.AUTHOR -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.author ?: "" }
+        BookSortOrder.SERIES -> compareBy<Book> { it.series.isNullOrBlank() }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.series ?: "" }
+            .thenBy { it.seriesNumber ?: Int.MAX_VALUE }
+            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         BookSortOrder.PROGRESS -> compareBy { it.progress }
     }
 }
@@ -44,7 +48,8 @@ fun Book.matchesQuery(query: BookQuery): Boolean {
     val book = this
     val matchesSearch = query.searchQuery.isBlank() ||
         book.title.contains(query.searchQuery, ignoreCase = true) ||
-        (book.author?.contains(query.searchQuery, ignoreCase = true) == true)
+        (book.author?.contains(query.searchQuery, ignoreCase = true) == true) ||
+        (book.series?.contains(query.searchQuery, ignoreCase = true) == true)
 
     val matchesTags = query.tags.isEmpty() || query.tags.all { it in book.tags }
 

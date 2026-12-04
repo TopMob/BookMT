@@ -8,6 +8,7 @@ enum class BookSortOrder {
     RECENTLY_READ,
     TITLE,
     AUTHOR,
+    SERIES,
     PROGRESS,
 }
 

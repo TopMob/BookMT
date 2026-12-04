@@ -153,4 +153,20 @@
     <string name="action_clear">Clear</string>
     <string name="tts_multi_voice">Dialogue voices</string>
     <string name="tts_multi_voice_desc">Use separate male and female character voices in dialogues</string>
+    <string name="tts_voice_narrator">Narrator voice</string>
+    <string name="tts_voice_female_dialogue">Female dialogue voice</string>
+    <string name="tts_voice_male_dialogue">Male dialogue voice</string>
+    <string name="tts_prev_phrase">Previous phrase</string>
+    <string name="tts_next_phrase">Next phrase</string>
+    <string name="tts_sleep_timer">Sleep timer</string>
+    <string name="tts_sleep_off">Off</string>
+    <string name="tts_sleep_minutes">%1$d min</string>
+    <string name="tts_sleep_remaining">%1$d:%2$02d</string>
+    <string name="reader_read_from_here">Read from here</string>
+    <string name="reader_select_sentence">Sentence</string>
+    <string name="reader_select_paragraph">Paragraph</string>
+    <string name="reader_hyphenation">Hyphenation</string>
+    <string name="sort_series">Series</string>
+    <string name="book_details_field_series">Series</string>
+    <string name="book_details_field_series_number">#</string>
 </resources>

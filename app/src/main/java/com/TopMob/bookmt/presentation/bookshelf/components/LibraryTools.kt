@@ -74,7 +74,7 @@ fun LibrarySortDialog(query: BookQuery, onSelect: (BookSortOrder, Boolean) -> Un
         Column {
             BookSortOrder.entries.forEach { order ->
                 ChoiceOption(stringResource(sortLabel(order)), query.sortOrder == order) {
-                    onSelect(order, if (order == query.sortOrder) query.ascending else order in setOf(BookSortOrder.TITLE, BookSortOrder.AUTHOR, BookSortOrder.PROGRESS))
+                    onSelect(order, if (order == query.sortOrder) query.ascending else order in setOf(BookSortOrder.TITLE, BookSortOrder.AUTHOR, BookSortOrder.SERIES, BookSortOrder.PROGRESS))
                 }
             }
             HorizontalDivider()
@@ -112,5 +112,6 @@ fun sortLabel(order: BookSortOrder) = when (order) {
     BookSortOrder.RECENTLY_READ -> R.string.sort_recently_read
     BookSortOrder.TITLE -> R.string.sort_title
     BookSortOrder.AUTHOR -> R.string.sort_author
+    BookSortOrder.SERIES -> R.string.sort_series
     BookSortOrder.PROGRESS -> R.string.sort_progress
 }

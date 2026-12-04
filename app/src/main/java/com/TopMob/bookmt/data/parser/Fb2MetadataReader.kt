@@ -24,6 +24,8 @@ internal class Fb2Description {
     private val annotation = StringBuilder()
     private val authorParts = linkedMapOf<String, StringBuilder>()
     private val authors = mutableListOf<String>()
+    private var seriesName: String? = null
+    private var seriesNumber: Int? = null
     val coverIds = linkedSetOf<String>()
     val bookTitle get() = title.toString().trim().replace(WHITESPACE_REGEX, " ")
     val bookAuthor get() = authors.distinct().joinToString(", ").ifBlank { null }
@@ -45,6 +47,13 @@ internal class Fb2Description {
                     tag == "annotation" && elements.size == infoDepth + 1 -> annotationDepth = elements.size
                     tag == "image" && parent == "coverpage" && coverIds.size < 16 ->
                         parser.fb2Attribute("href")?.takeIf { it.startsWith("#") && it.length > 1 }?.let { coverIds += it.drop(1) }
+                    tag == "sequence" && elements.size == infoDepth + 1 && seriesName == null -> {
+                        val nameAttr = parser.fb2Attribute("name")?.trim()?.replace(WHITESPACE_REGEX, " ")?.takeIf { it.isNotEmpty() }
+                        if (nameAttr != null) {
+                            seriesName = nameAttr
+                            seriesNumber = parser.fb2Attribute("number")?.trim()?.toIntOrNull()?.takeIf { it > 0 }
+                        }
+                    }
                 }
             }
             XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.ENTITY_REF -> {
@@ -67,7 +76,14 @@ internal class Fb2Description {
             }
         }
     }
-    fun metadata(name: String, cover: ByteArray? = null) = BookMetadata(bookTitle.ifBlank { name.substringBeforeLast('.') }, bookAuthor, cover, description)
+    fun metadata(name: String, cover: ByteArray? = null) = BookMetadata(
+        title = bookTitle.ifBlank { stripFb2Extension(name) },
+        author = bookAuthor,
+        coverImageBytes = cover,
+        description = description,
+        series = seriesName,
+        seriesNumber = seriesNumber,
+    )
 
     private companion object {
         val WHITESPACE_REGEX = Regex("\\s+")

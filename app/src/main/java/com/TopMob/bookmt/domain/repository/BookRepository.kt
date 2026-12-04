@@ -39,7 +39,7 @@ interface BookRepository {
 
     suspend fun updateTags(bookId: Long, tags: List<String>)
 
-    /** Updates the user-editable card fields (title, author, description, cover, tags). */
+    /** Updates the user-editable card fields (title, author, description, cover, tags, series). */
     suspend fun updateMetadata(
         bookId: Long,
         title: String,
@@ -47,6 +47,8 @@ interface BookRepository {
         description: String?,
         coverImagePath: String?,
         tags: List<String>,
+        series: String? = null,
+        seriesNumber: Int? = null,
     )
 
     /** Adds [deltaMs] to a book's accumulated reading-time counter. */

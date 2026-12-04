@@ -16,7 +16,9 @@ enum class BookFormat(val extensions: Set<String>, val mimeTypes: Set<String>) {
     companion object {
         /** Resolves a format from a file name / path by its extension. */
         fun fromFileName(fileName: String): BookFormat {
-            val ext = fileName.substringAfterLast('.', "").lowercase()
+            val lower = fileName.lowercase()
+            if (lower.endsWith(".fb2.zip")) return FB2
+            val ext = lower.substringAfterLast('.', "")
             return entries.firstOrNull { ext in it.extensions } ?: UNKNOWN
         }
 

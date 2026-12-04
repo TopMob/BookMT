@@ -36,6 +36,8 @@ fun BookGridItem(book: Book, onClick: () -> Unit, onLongClick: () -> Unit,
         Text(book.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        book.seriesLabel?.let { Text(it, style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         BookStatus(book)
     }
 }
@@ -52,6 +54,8 @@ fun BookListItem(book: Book, onClick: () -> Unit, onLongClick: () -> Unit,
                 Text(book.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 book.author?.let { Text(it, style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                book.seriesLabel?.let { Text(it, style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 BookStatus(book)
             }
             if (selectionMode) Checkbox(selected, { onClick() })

@@ -71,7 +71,9 @@ interface BookDao {
             author = :author,
             description = :description,
             cover_image_path = :coverImagePath,
-            tags = :tags
+            tags = :tags,
+            series = :series,
+            series_number = :seriesNumber
         WHERE id = :bookId
         """,
     )
@@ -82,6 +84,8 @@ interface BookDao {
         description: String?,
         coverImagePath: String?,
         tags: List<String>,
+        series: String? = null,
+        seriesNumber: Int? = null,
     )
 
     @Query("UPDATE books SET total_reading_time_ms = total_reading_time_ms + :deltaMs WHERE id = :bookId")

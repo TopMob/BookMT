@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -73,6 +75,8 @@ fun BookDetailsScreen(
 
     var title by rememberSaveable { mutableStateOf("") }
     var author by rememberSaveable { mutableStateOf("") }
+    var series by rememberSaveable { mutableStateOf("") }
+    var seriesNumberText by rememberSaveable { mutableStateOf("") }
     var description by rememberSaveable { mutableStateOf("") }
     var tagsText by rememberSaveable { mutableStateOf("") }
     var coverPath by rememberSaveable { mutableStateOf<String?>(null) }
@@ -84,6 +88,8 @@ fun BookDetailsScreen(
         if (b != null && !initialized) {
             title = b.title
             author = b.author.orEmpty()
+            series = b.series.orEmpty()
+            seriesNumberText = b.seriesNumber?.toString().orEmpty()
             description = b.description.orEmpty()
             tagsText = b.tags.joinToString(", ")
             coverPath = b.coverImagePath
@@ -122,6 +128,8 @@ fun BookDetailsScreen(
                                 description = description,
                                 coverImagePath = coverPath,
                                 tags = tagsText.split(",", "\n"),
+                                series = series,
+                                seriesNumber = seriesNumberText.toIntOrNull(),
                                 onSaved = onNavigateBack,
                             )
                         },
@@ -218,6 +226,24 @@ fun BookDetailsScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = series,
+                    onValueChange = { series = it },
+                    label = { Text(stringResource(R.string.book_details_field_series)) },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = seriesNumberText,
+                    onValueChange = { seriesNumberText = it.filter(Char::isDigit).take(4) },
+                    label = { Text(stringResource(R.string.book_details_field_series_number)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.width(88.dp),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = description,

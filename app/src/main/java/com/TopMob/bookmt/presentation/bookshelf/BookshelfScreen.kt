@@ -223,6 +223,7 @@ private val IMPORT_MIME_TYPES = arrayOf(
     "text/plain",
     "text/markdown",
     "application/x-fictionbook+xml",
+    "application/zip",
     "application/epub+zip",
     "application/pdf",
     "application/octet-stream", // .fb2/.md/.epub sometimes report a generic type

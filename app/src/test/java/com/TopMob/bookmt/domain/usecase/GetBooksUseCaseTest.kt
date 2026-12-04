@@ -84,6 +84,23 @@ class GetBooksUseCaseTest {
         org.junit.Assert.assertNull(pdf.estimatedRemainingMs)
     }
 
+    @Test
+    fun sortsAndSearchesBySeriesAndNumber() {
+        val books = listOf(
+            Book(id = 1, uri = "file:///a", title = "Standalone"),
+            Book(id = 2, uri = "file:///b", title = "Tower", series = "Witcher", seriesNumber = 2),
+            Book(id = 3, uri = "file:///c", title = "Last Wish", series = "Witcher", seriesNumber = 1),
+            Book(id = 4, uri = "file:///d", title = "Dune", series = "Dune", seriesNumber = 1),
+        )
+        val useCase = GetBooksUseCase(FakeBookRepository(books))
+        val sorted = useCase.filter(books, BookQuery(sortOrder = BookSortOrder.SERIES, ascending = true))
+        org.junit.Assert.assertEquals(listOf(4L, 3L, 2L, 1L), sorted.map { it.id })
+
+        val searched = useCase.filter(books, BookQuery(searchQuery = "witcher"))
+        org.junit.Assert.assertEquals(setOf(2L, 3L), searched.map { it.id }.toSet())
+        org.junit.Assert.assertEquals("Witcher #1", books[2].seriesLabel)
+    }
+
     private class FakeBookRepository(private val books: List<Book>) : BookRepository {
         override fun observeBooks(): Flow<List<Book>> = flowOf(books)
         override fun observeBook(bookId: Long): Flow<Book?> = flowOf(books.find { it.id == bookId })
@@ -96,6 +113,15 @@ class GetBooksUseCaseTest {
         override suspend fun updateTags(bookId: Long, tags: List<String>) = Unit
         override suspend fun deleteBook(bookId: Long) = Unit
         override suspend fun addReadingTime(bookId: Long, deltaMs: Long) = Unit
-        override suspend fun updateMetadata(bookId: Long, title: String, author: String?, description: String?, coverImagePath: String?, tags: List<String>) = Unit
+        override suspend fun updateMetadata(
+            bookId: Long,
+            title: String,
+            author: String?,
+            description: String?,
+            coverImagePath: String?,
+            tags: List<String>,
+            series: String?,
+            seriesNumber: Int?,
+        ) = Unit
     }
 }

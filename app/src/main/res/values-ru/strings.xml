@@ -153,4 +153,20 @@
     <string name="action_clear">Очистить</string>
     <string name="tts_multi_voice">Голоса в диалогах</string>
     <string name="tts_multi_voice_desc">Озвучивать мужские и женские реплики разными голосами</string>
+    <string name="tts_voice_narrator">Голос диктора</string>
+    <string name="tts_voice_female_dialogue">Женские реплики</string>
+    <string name="tts_voice_male_dialogue">Мужские реплики</string>
+    <string name="tts_prev_phrase">Предыдущая фраза</string>
+    <string name="tts_next_phrase">Следующая фраза</string>
+    <string name="tts_sleep_timer">Таймер сна</string>
+    <string name="tts_sleep_off">Выкл</string>
+    <string name="tts_sleep_minutes">%1$d мин</string>
+    <string name="tts_sleep_remaining">%1$d:%2$02d</string>
+    <string name="reader_read_from_here">Озвучить отсюда</string>
+    <string name="reader_select_sentence">Предложение</string>
+    <string name="reader_select_paragraph">Абзац</string>
+    <string name="reader_hyphenation">Переносы слов</string>
+    <string name="sort_series">Серия</string>
+    <string name="book_details_field_series">Серия</string>
+    <string name="book_details_field_series_number">№</string>
 </resources>

@@ -102,12 +102,16 @@ class BookDetailsViewModel @Inject constructor(
         description: String?,
         coverImagePath: String?,
         tags: List<String>,
+        series: String? = null,
+        seriesNumber: Int? = null,
         onSaved: () -> Unit,
     ) {
         if (_isSaving.value) return
         _isSaving.value = true
         viewModelScope.launch {
             try {
+                val cleanSeries = series?.trim()?.ifBlank { null }
+                val cleanNumber = if (cleanSeries != null) seriesNumber?.takeIf { it > 0 } else null
                 repository.updateMetadata(
                     bookId = bookId,
                     title = title.trim().ifBlank { "Untitled" },
@@ -115,6 +119,8 @@ class BookDetailsViewModel @Inject constructor(
                     description = description?.trim()?.ifBlank { null },
                     coverImagePath = coverImagePath,
                     tags = tags.map { it.trim() }.filter { it.isNotBlank() }.distinct(),
+                    series = cleanSeries,
+                    seriesNumber = cleanNumber,
                 )
                 withContext(dispatchers.io) { cleanImportedCovers() }
                 onSaved()
