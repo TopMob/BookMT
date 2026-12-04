@@ -1,14 +1,24 @@
 package com.TopMob.bookmt.data.tts
 
 import android.content.Context
-import com.TopMob.bookmt.domain.model.SpeakerRole
 import com.TopMob.bookmt.domain.model.VoiceProfile
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
 import com.k2fsa.sherpa.onnx.OfflineTtsConfig
+import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
+import java.io.File
+import java.io.FileOutputStream
+
+/** Supported offline TTS architectures backed by sherpa-onnx. */
+enum class TtsModelKind {
+    PIPER_PAIR,
+    VITS_PIPER,
+    KOKORO,
+    SUPERTONIC,
+}
 
 /** Raw synthesized PCM audio produced by a [TtsSynthesisSession]. */
 data class SynthesizedAudio(
@@ -16,12 +26,15 @@ data class SynthesizedAudio(
     val sampleRate: Int,
 )
 
-/** Metadata describing a pluggable offline TTS model backend. */
+/** Metadata describing a pluggable offline TTS model package (bundled or locally imported). */
 data class TtsModelDescriptor(
     val id: String,
     val displayName: String,
+    val kind: TtsModelKind,
+    val isBundled: Boolean,
     val licenseAssetPath: String?,
     val voices: List<VoiceProfile>,
+    val sizeBytes: Long = 0L,
 )
 
 /** Active native synthesis session for a single [TtsModelBackend]. */
@@ -37,7 +50,7 @@ interface TtsSynthesisSession {
 }
 
 /**
- * Abstraction over a concrete offline TTS model (e.g. Supertonic-3, Piper/VITS, Kokoro).
+ * Abstraction over a concrete offline TTS model (Piper/VITS, Kokoro, Supertonic).
  * Swapping or importing a new model only requires providing another [TtsModelBackend]
  * without modifying [OnnxTtsEngine] playback, audio focus, or dialogue logic.
  */
@@ -46,85 +59,157 @@ interface TtsModelBackend {
     fun createSession(context: Context): TtsSynthesisSession
 }
 
-/** Bundled Supertonic-3 int8 multi-speaker backend (F1..F5 = 0..4, M1..M5 = 5..9). */
-class SupertonicTtsBackend(
-    private val assetDir: String = DEFAULT_ASSET_DIR,
+/**
+ * Bundled Russian Piper VITS pair (Irina female + Ruslan male) sharing one extracted `espeak-ng-data`.
+ * Keeps up to 2 warm [OfflineTts] runtimes in memory so male/female dialogue switching takes ~0 ms.
+ */
+class BundledPiperPairBackend(
+    private val assetDir: String = DefaultVoices.BUNDLED_ASSET_DIR,
     private val numThreads: Int = 2,
-    private val numSteps: Int = 8,
 ) : TtsModelBackend {
 
     override val descriptor = TtsModelDescriptor(
-        id = "supertonic-3",
-        displayName = "Supertonic-3",
-        licenseAssetPath = "licenses/Supertonic-3.txt",
-        voices = listOf(
-            DefaultVoices.female,
-            DefaultVoices.male,
-            DefaultVoices.femaleDialogue,
-            DefaultVoices.maleDialogue,
-        ),
+        id = DefaultVoices.BUNDLED_MODEL_ID,
+        displayName = "Piper RU (Ирина + Руслан)",
+        kind = TtsModelKind.PIPER_PAIR,
+        isBundled = true,
+        licenseAssetPath = "licenses/TTS-NOTICE.txt",
+        voices = listOf(DefaultVoices.female, DefaultVoices.male),
     )
 
     override fun createSession(context: Context): TtsSynthesisSession {
-        val tts = createRuntime(context, assetDir, numThreads)
-        return object : TtsSynthesisSession {
-            override fun synthesize(
-                text: String,
-                voice: VoiceProfile,
-                language: String,
-                isCancelled: () -> Boolean,
-            ): SynthesizedAudio {
-                val audio = tts.generateWithConfigAndCallback(
-                    text,
-                    GenerationConfig(
-                        sid = voice.speakerId,
-                        speed = voice.speed,
-                        numSteps = numSteps,
-                        extra = mapOf("lang" to language),
-                    ),
-                ) { if (isCancelled()) 0 else 1 }
-                return SynthesizedAudio(audio.samples, audio.sampleRate)
-            }
-
-            override fun release() = tts.release()
-        }
+        val espeakDir = ensureAssetDirExtracted(
+            context = context,
+            assetDir = "$assetDir/espeak-ng-data",
+            destDir = File(context.filesDir, ESPEAK_CACHE_DIR),
+            markerVersion = ESPEAK_MARKER_VERSION,
+        )
+        return MultiVoiceVitsSession(
+            context = context,
+            espeakDataDir = espeakDir.absolutePath,
+            lexiconPath = "",
+            useAssets = true,
+            numThreads = numThreads,
+        )
     }
 
     companion object {
-        const val DEFAULT_ASSET_DIR = "tts/supertonic-3"
+        private const val ESPEAK_CACHE_DIR = "tts_espeak_ng_data"
+        private const val ESPEAK_MARKER_VERSION = "piper-ru-v1"
 
         fun createRuntime(
             context: Context,
-            assetDir: String = DEFAULT_ASSET_DIR,
+            voice: VoiceProfile = DefaultVoices.female,
+            assetDir: String = DefaultVoices.BUNDLED_ASSET_DIR,
             numThreads: Int = 2,
-        ): OfflineTts = OfflineTts(
-            context.assets,
-            OfflineTtsConfig(
-                model = OfflineTtsModelConfig(
-                    supertonic = OfflineTtsSupertonicModelConfig(
-                        durationPredictor = "$assetDir/duration_predictor.int8.onnx",
-                        textEncoder = "$assetDir/text_encoder.int8.onnx",
-                        vectorEstimator = "$assetDir/vector_estimator.int8.onnx",
-                        vocoder = "$assetDir/vocoder.int8.onnx",
-                        ttsJson = "$assetDir/tts.json",
-                        unicodeIndexer = "$assetDir/unicode_indexer.bin",
-                        voiceStyle = "$assetDir/voice.bin",
+        ): OfflineTts {
+            val espeakDir = ensureAssetDirExtracted(
+                context = context,
+                assetDir = "$assetDir/espeak-ng-data",
+                destDir = File(context.filesDir, ESPEAK_CACHE_DIR),
+                markerVersion = ESPEAK_MARKER_VERSION,
+            )
+            return OfflineTts(
+                context.assets,
+                OfflineTtsConfig(
+                    model = OfflineTtsModelConfig(
+                        vits = OfflineTtsVitsModelConfig(
+                            model = voice.modelAssetPath,
+                            lexicon = "",
+                            tokens = voice.tokensAssetPath,
+                            dataDir = espeakDir.absolutePath,
+                        ),
+                        numThreads = numThreads,
+                        provider = "cpu",
                     ),
-                    numThreads = numThreads,
-                    provider = "cpu",
                 ),
-            ),
-        )
+            )
+        }
     }
 }
 
 /**
- * Ready-to-use sherpa-onnx VITS/Piper backend supporting either bundled assets
- * (`useAssets = true`) or user-imported local filesystem paths (`useAssets = false`).
+ * Keeps warm [OfflineTts] runtimes keyed by `(modelPath, tokensPath)` so switching between
+ * paired single-speaker Piper models (e.g. female + male) has zero reload latency.
+ */
+private class MultiVoiceVitsSession(
+    private val context: Context,
+    private val espeakDataDir: String,
+    private val lexiconPath: String,
+    private val useAssets: Boolean,
+    private val numThreads: Int,
+) : TtsSynthesisSession {
+    private val runtimes = LinkedHashMap<Pair<String, String>, OfflineTts>(4, 0.75f, true)
+
+    override fun synthesize(
+        text: String,
+        voice: VoiceProfile,
+        language: String,
+        isCancelled: () -> Boolean,
+    ): SynthesizedAudio {
+        val key = voice.modelAssetPath to voice.tokensAssetPath
+        val tts = runtimes.getOrPut(key) {
+            if (runtimes.size >= MAX_WARM_RUNTIMES) {
+                val eldestKey = runtimes.keys.first()
+                runtimes.remove(eldestKey)?.release()
+            }
+            val config = OfflineTtsConfig(
+                model = OfflineTtsModelConfig(
+                    vits = OfflineTtsVitsModelConfig(
+                        model = voice.modelAssetPath,
+                        lexicon = lexiconPath,
+                        tokens = voice.tokensAssetPath,
+                        dataDir = espeakDataDir,
+                    ),
+                    numThreads = numThreads,
+                    provider = "cpu",
+                ),
+            )
+            if (useAssets) OfflineTts(context.assets, config) else OfflineTts(null, config)
+        }
+        val audio = tts.generateWithCallback(
+            text = text,
+            sid = voice.speakerId,
+            speed = voice.speed,
+        ) { if (isCancelled()) 0 else 1 }
+        return SynthesizedAudio(audio.samples, audio.sampleRate)
+    }
+
+    override fun release() {
+        runtimes.values.forEach { runCatching { it.release() } }
+        runtimes.clear()
+    }
+
+    private companion object {
+        const val MAX_WARM_RUNTIMES = 2
+    }
+}
+
+/**
+ * Pluggable sherpa-onnx VITS/Piper backend for user-imported local models (single or multi-voice).
  */
 class VitsPiperTtsBackend(
     override val descriptor: TtsModelDescriptor,
+    private val dataDir: String = "",
+    private val lexiconPath: String = "",
+    private val useAssets: Boolean = false,
+    private val numThreads: Int = 2,
+) : TtsModelBackend {
+
+    override fun createSession(context: Context): TtsSynthesisSession = MultiVoiceVitsSession(
+        context = context,
+        espeakDataDir = dataDir,
+        lexiconPath = lexiconPath,
+        useAssets = useAssets,
+        numThreads = numThreads,
+    )
+}
+
+/** Pluggable sherpa-onnx Kokoro multi-speaker backend for locally imported Kokoro packages. */
+class KokoroTtsBackend(
+    override val descriptor: TtsModelDescriptor,
     private val modelPath: String,
+    private val voicesPath: String,
     private val tokensPath: String,
     private val dataDir: String = "",
     private val lexiconPath: String = "",
@@ -135,11 +220,12 @@ class VitsPiperTtsBackend(
     override fun createSession(context: Context): TtsSynthesisSession {
         val config = OfflineTtsConfig(
             model = OfflineTtsModelConfig(
-                vits = OfflineTtsVitsModelConfig(
+                kokoro = OfflineTtsKokoroModelConfig(
                     model = modelPath,
-                    lexicon = lexiconPath,
+                    voices = voicesPath,
                     tokens = tokensPath,
                     dataDir = dataDir,
+                    lexicon = lexiconPath,
                 ),
                 numThreads = numThreads,
                 provider = "cpu",
@@ -162,6 +248,96 @@ class VitsPiperTtsBackend(
             }
 
             override fun release() = tts.release()
+        }
+    }
+}
+
+/** Pluggable Supertonic multi-speaker backend (supports locally imported Supertonic directories). */
+class SupertonicTtsBackend(
+    override val descriptor: TtsModelDescriptor,
+    private val rootDir: String,
+    private val useAssets: Boolean = false,
+    private val numThreads: Int = 2,
+    private val numSteps: Int = 8,
+) : TtsModelBackend {
+
+    override fun createSession(context: Context): TtsSynthesisSession {
+        val config = OfflineTtsConfig(
+            model = OfflineTtsModelConfig(
+                supertonic = OfflineTtsSupertonicModelConfig(
+                    durationPredictor = "$rootDir/duration_predictor.int8.onnx",
+                    textEncoder = "$rootDir/text_encoder.int8.onnx",
+                    vectorEstimator = "$rootDir/vector_estimator.int8.onnx",
+                    vocoder = "$rootDir/vocoder.int8.onnx",
+                    ttsJson = "$rootDir/tts.json",
+                    unicodeIndexer = "$rootDir/unicode_indexer.bin",
+                    voiceStyle = "$rootDir/voice.bin",
+                ),
+                numThreads = numThreads,
+                provider = "cpu",
+            ),
+        )
+        val tts = if (useAssets) OfflineTts(context.assets, config) else OfflineTts(null, config)
+        return object : TtsSynthesisSession {
+            override fun synthesize(
+                text: String,
+                voice: VoiceProfile,
+                language: String,
+                isCancelled: () -> Boolean,
+            ): SynthesizedAudio {
+                val audio = tts.generateWithConfigAndCallback(
+                    text,
+                    GenerationConfig(
+                        sid = voice.speakerId,
+                        speed = voice.speed,
+                        numSteps = numSteps,
+                        extra = mapOf("lang" to language),
+                    ),
+                ) { if (isCancelled()) 0 else 1 }
+                return SynthesizedAudio(audio.samples, audio.sampleRate)
+            }
+
+            override fun release() = tts.release()
+        }
+    }
+}
+
+/**
+ * Extracts an asset directory (such as `espeak-ng-data`) once into [destDir] so native C++ code
+ * using POSIX `fopen` can read it without duplicating large `.onnx` model weights.
+ */
+internal fun ensureAssetDirExtracted(
+    context: Context,
+    assetDir: String,
+    destDir: File,
+    markerVersion: String,
+): File {
+    val marker = File(destDir, ".ready")
+    if (marker.isFile && runCatching { marker.readText() }.getOrNull() == markerVersion) {
+        return destDir
+    }
+    if (destDir.exists()) destDir.deleteRecursively()
+    destDir.mkdirs()
+    copyAssetTree(context, assetDir, destDir)
+    marker.writeText(markerVersion)
+    return destDir
+}
+
+private fun copyAssetTree(context: Context, assetPath: String, destDir: File) {
+    val entries = context.assets.list(assetPath) ?: return
+    for (entry in entries) {
+        val childAsset = "$assetPath/$entry"
+        val childEntries = context.assets.list(childAsset)
+        val outFile = File(destDir, entry)
+        if (childEntries != null && childEntries.isNotEmpty()) {
+            outFile.mkdirs()
+            copyAssetTree(context, childAsset, outFile)
+        } else {
+            context.assets.open(childAsset).use { input ->
+                FileOutputStream(outFile).use { output ->
+                    input.copyTo(output)
+                }
+            }
         }
     }
 }

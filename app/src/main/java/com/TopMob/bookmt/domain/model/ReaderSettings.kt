@@ -26,6 +26,7 @@ data class ReaderSettings(
     val volumeKeysEnabled: Boolean = false,
     val orientation: ReaderOrientation = ReaderOrientation.SYSTEM,
     val autoPageSeconds: Int = 30,
+    val ttsModelId: String = "",
     val ttsMaleVoice: Boolean = false,
     val ttsMultiVoice: Boolean = false,
     val ttsSpeed: Float = 1f,

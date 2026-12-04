@@ -28,6 +28,9 @@ coroutines = "1.9.0"
 # Image loading
 coil = "2.7.0"
 
+# Offline archive extraction (tar.bz2 / tar.gz / zip for local TTS model import)
+commonsCompress = "1.27.1"
+
 # Testing
 junit = "4.13.2"
 junitVersion = "1.1.5"
@@ -79,6 +82,9 @@ kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-cor
 
 # Coil
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+
+# Offline archive extraction
+commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }
