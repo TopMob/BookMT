@@ -100,10 +100,17 @@ internal object ReaderPageCache {
         check(temporary.renameTo(file))
     }
 
+    private data class LayoutFileCache(val key: String, val file: java.io.File)
+    private var lastLayoutFile: LayoutFileCache? = null
+
     private fun layoutFile(content: BookContent, style: TextStyle, width: Int, height: Int, density: Float, fontScale: Float, formatting: Boolean): java.io.File? {
         val directory = content.cacheDirectory ?: return null
         val value = "2|${com.TopMob.bookmt.BuildConfig.VERSION_CODE}|${android.os.Build.FINGERPRINT}|${java.util.Locale.getDefault()}|${content.cacheKey}|$style|$width|$height|$density|$fontScale|$formatting"
-        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
-        return java.io.File(directory, "layout-$hash.bin")
+        val cacheKey = "$directory|$value"
+        lastLayoutFile?.takeIf { it.key == cacheKey }?.let { return it.file }
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        return java.io.File(directory, "layout-$hash.bin").also { lastLayoutFile = LayoutFileCache(cacheKey, it) }
     }
 }

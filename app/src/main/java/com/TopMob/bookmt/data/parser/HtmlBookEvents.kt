@@ -44,7 +44,7 @@ internal object HtmlBookEvents {
             val closing = tag.startsWith('/')
             val name = tag.removePrefix("/").takeWhile { !it.isWhitespace() && it != '/' }.substringAfterLast(':').lowercase()
             if (name.isBlank()) continue
-            val attrs = ATTRIBUTE.findAll(tag).associate {
+            val attrs = if (closing) emptyMap() else ATTRIBUTE.findAll(tag).associate {
                 it.groupValues[1].substringAfterLast(':').lowercase() to entities(it.groupValues[2].ifEmpty { it.groupValues[3] }.ifEmpty { it.groupValues[4] })
             }
             onTag(Tag(name, attrs, closing, tag.endsWith('/') || name in VOID))

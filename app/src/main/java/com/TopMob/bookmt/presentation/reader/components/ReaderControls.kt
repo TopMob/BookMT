@@ -1,22 +1,14 @@
 package com.TopMob.bookmt.presentation.reader.components
 
-import androidx.compose.foundation.layout.size
-
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -47,7 +39,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.R
@@ -68,7 +59,7 @@ fun ReaderTopBar(
     onGoTo: () -> Unit = {},
     onReturn: (() -> Unit)? = null,
     onAutoPage: () -> Unit = {},
-    onShareNotes: () -> Unit = {},
+    onShareNotes: (() -> Unit)? = null,
 ) {
     val motion = com.TopMob.bookmt.presentation.theme.LocalComfortMotion.current
     val distance = with(androidx.compose.ui.platform.LocalDensity.current) { 8.dp.roundToPx() }
@@ -110,10 +101,11 @@ fun ReaderTopBar(
                         R.string.settings_title to onSettings,
                         R.string.reader_go_to_page to onGoTo,
                         R.string.reader_auto_page to onAutoPage,
-                        R.string.reader_share_notes to onShareNotes,
                     ).forEach { (label, action) ->
                         DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                     }
+                    if (onShareNotes != null) DropdownMenuItem(text = { Text(stringResource(R.string.reader_share_notes)) },
+                        onClick = { menu = false; onShareNotes() })
                     if (onReturn != null) DropdownMenuItem(text = { Text(stringResource(R.string.reader_return)) },
                         onClick = { menu = false; onReturn() })
                 }
@@ -163,8 +155,8 @@ fun ReaderBottomBar(
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .padding(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             ) {
+                var seek by remember { mutableStateOf<Float?>(null) }
                 if (showProgressSlider) {
-                    var seek by remember { mutableStateOf<Float?>(null) }
                     Slider(value = seek ?: progress, onValueChange = { seek = it },
                         onValueChangeFinished = { seek?.let(onSeek); seek = null })
                 }
@@ -179,9 +171,23 @@ fun ReaderBottomBar(
                             contentDescription = stringResource(R.string.action_previous),
                         )
                     }
+                    val activeSeek = seek
+                    val safeTotal = totalPages.coerceAtLeast(1)
+                    val indicatorText = if (activeSeek != null) {
+                        val percent = (activeSeek * 100f).toInt().coerceIn(0, 100)
+                        if (paginationReady) {
+                            val previewPage = (activeSeek * (safeTotal - 1)).toInt().coerceIn(0, safeTotal - 1) + 1
+                            "${stringResource(R.string.reader_page_indicator, previewPage, safeTotal)} · $percent%"
+                        } else {
+                            "$percent%"
+                        }
+                    } else if (paginationReady) {
+                        stringResource(R.string.reader_page_indicator, currentPage, safeTotal)
+                    } else {
+                        stringResource(R.string.reader_measuring_pages)
+                    }
                     Text(
-                        text = if (paginationReady) stringResource(R.string.reader_page_indicator, currentPage, totalPages.coerceAtLeast(1))
-                            else stringResource(R.string.reader_measuring_pages),
+                        text = indicatorText,
                         style = MaterialTheme.typography.labelMedium,
                     )
                     IconButton(onClick = onNextChapter) {

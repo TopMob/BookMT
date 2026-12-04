@@ -16,6 +16,7 @@ import java.io.InputStream
  */
 class MarkdownBookParser(
     private val dispatchers: DispatcherProvider,
+    private val temporaryDirectory: java.io.File? = null,
 ) : BookParser {
 
     override val format: BookFormat = BookFormat.MARKDOWN
@@ -26,7 +27,7 @@ class MarkdownBookParser(
 
     override suspend fun parseMetadata(input: InputStream, fileName: String): BookMetadata =
         withContext(dispatchers.io) {
-            val firstHeading = input.bufferedReader().useLines { lines ->
+            val firstHeading = input.bufferedReader(Charsets.UTF_8).useLines { lines ->
                 lines.firstOrNull { HEADING.matches(it) }
             }
             val title = firstHeading
@@ -77,7 +78,7 @@ class MarkdownBookParser(
             val builder = StructuredBookBuilder(destination)
             var index = 0; var documentTitle = fileName.substringBeforeLast('.')
             builder.beginSource("chapter:$index", DEFAULT_TITLE)
-            StreamingTextSource.copy(input).use { source -> source.read { fragment ->
+            StreamingTextSource.copy(input, temporaryDirectory).use { source -> source.read { fragment ->
                 val heading = if (fragment.startOfLine && fragment.text.length < 300) HEADING.find(fragment.text) else null
                 if (heading != null) {
                     if (builder.position > 0) index++
@@ -95,14 +96,18 @@ class MarkdownBookParser(
 
     /** Removes the most common inline Markdown markers for clean prose rendering. */
     private fun stripInline(s: String): String = s
-        .replace(Regex("\\*\\*(.+?)\\*\\*"), "$1")
-        .replace(Regex("\\*(.+?)\\*"), "$1")
-        .replace(Regex("`(.+?)`"), "$1")
-        .replace(Regex("\\[(.+?)]\\(.+?\\)"), "$1")
+        .replace(INLINE_BOLD, "$1")
+        .replace(INLINE_ITALIC, "$1")
+        .replace(INLINE_CODE, "$1")
+        .replace(INLINE_LINK, "$1")
 
     private companion object {
         const val DEFAULT_TITLE = "Document"
         // Group 1 = leading hashes (level), group 2 = heading text.
         val HEADING = Regex("^(#{1,6})\\s+(.*)$")
+        val INLINE_BOLD = Regex("\\*\\*(.+?)\\*\\*")
+        val INLINE_ITALIC = Regex("\\*(.+?)\\*")
+        val INLINE_CODE = Regex("`(.+?)`")
+        val INLINE_LINK = Regex("\\[(.+?)]\\(.+?\\)")
     }
 }

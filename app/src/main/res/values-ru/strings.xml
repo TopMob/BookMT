@@ -140,4 +140,17 @@
     <string name="voice_female">Женский · F1</string>
     <string name="voice_male">Мужской · M1</string>
     <string name="backup_restore_rolled_back">Не удалось применить резервную копию. Прежняя библиотека сохранена; копия оставлена для повторной попытки.</string>
+    <string name="book_details_not_found">Книга не найдена</string>
+    <string name="notes_export_reselect">Выберите заметки для экспорта ещё раз</string>
+    <string name="notes_export_write_error">Не удалось записать файл заметок</string>
+    <string name="notes_update_error">Не удалось обновить заметки</string>
+    <string name="reader_save_progress_error">Не удалось сохранить прогресс чтения</string>
+    <string name="reader_save_time_error">Не удалось сохранить время чтения</string>
+    <string name="reader_search_error">Не удалось выполнить поиск по книге</string>
+    <string name="reader_annotation_error">Не удалось сохранить заметку</string>
+    <string name="reader_tts_unavailable">Озвучка недоступна</string>
+    <string name="reader_toc_empty">Оглавление отсутствует</string>
+    <string name="action_clear">Очистить</string>
+    <string name="tts_multi_voice">Голоса в диалогах</string>
+    <string name="tts_multi_voice_desc">Озвучивать мужские и женские реплики разными голосами</string>
 </resources>

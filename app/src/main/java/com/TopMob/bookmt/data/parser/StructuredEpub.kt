@@ -35,7 +35,7 @@ internal object StructuredEpub {
                 val (path, auxiliary) = queue.removeFirst()
                 val index = documentIndex++
                 job.ensureActive()
-                val stream = book.open(path) ?: throw BookParseException("EPUB reading document is missing: $path")
+                val stream = book.open(path) ?: if (auxiliary) continue else throw BookParseException("EPUB reading document is missing: $path")
                 builder.beginSource(path, "Section ${index + 1}", auxiliary)
                 builder.anchor(path)
                 var hidden = 0
@@ -47,7 +47,7 @@ internal object StructuredEpub {
                 stream.bufferedReader(Charsets.UTF_8).use { reader ->
                     HtmlBookEvents.parse(reader, { job.ensureActive() }, { tag ->
                         val n = tag.name
-                        if (n in setOf("head", "script", "style")) { if (tag.closing) hidden = (hidden - 1).coerceAtLeast(0) else hidden++; return@parse }
+                        if (n in HIDDEN_TAGS) { if (tag.closing) hidden = (hidden - 1).coerceAtLeast(0) else hidden++; return@parse }
                         if (n == "body") { inBody = !tag.closing; return@parse }
                         if (hidden > 0 || !inBody) return@parse
                         if (!tag.closing) {
@@ -58,7 +58,7 @@ internal object StructuredEpub {
                             val css = tag.attrs["style"].orEmpty().lowercase()
                             if ("font-weight" in css && ("bold" in css || "700" in css)) builder.startStyle(n, ContentStyle.BOLD)
                             if ("font-style" in css && "italic" in css) builder.startStyle(n, ContentStyle.ITALIC)
-                            if (n.matches(Regex("h[1-6]"))) {
+                            if (HEADING_TAG.matches(n)) {
                                 headingLevel = n.drop(1).toInt(); headingOffset = builder.position; headingText.clear()
                                 builder.startStyle(n, ContentStyle.HEADING, headingLevel!!)
                             }
@@ -87,8 +87,8 @@ internal object StructuredEpub {
                             }
                         } else {
                             builder.endStyle(n); if (n == "a") builder.endLink(n)
-                            if (n in setOf("ol", "ul") && lists.isNotEmpty()) lists.removeAt(lists.lastIndex)
-                            if (n.matches(Regex("h[1-6]"))) {
+                            if (n in LIST_TAGS && lists.isNotEmpty()) lists.removeAt(lists.lastIndex)
+                            if (HEADING_TAG.matches(n)) {
                                 if (builder.toc.isEmpty() || headingOffset == destination.length) builder.setTitle(headingText.toString())
                                 builder.heading(headingText.toString(), headingOffset, (headingLevel ?: 1) - 1); headingLevel = null
                             }
@@ -118,33 +118,41 @@ internal object StructuredEpub {
             val parser = parser(stream); var found: String? = null
             while (parser.eventType != XmlPullParser.END_DOCUMENT) {
                 currentCoroutineContext().ensureActive()
-                if (parser.eventType == XmlPullParser.START_TAG && parser.local() == "rootfile") found = parser.attr("full-path")
+                if (parser.eventType == XmlPullParser.START_TAG && parser.xmlLocalName() == "rootfile") found = parser.xmlAttr("full-path")
                 parser.next()
             }; found
         } ?: throw BookParseException("EPUB has no package file")
         val path = LocalZipBook.resolve("", container)
         val pkg = book.open(path, 4L * 1024 * 1024)?.use { stream ->
             val parser = parser(stream); val items = linkedMapOf<String, Item>(); val spine = mutableListOf<String>()
-            var title = ""; var author: String? = null; var capture: String? = null; var coverId: String? = null; var ncxId: String? = null
+            val titles = mutableListOf<String>(); val creators = mutableListOf<String>()
+            var capture: String? = null; val captureText = StringBuilder(); var coverId: String? = null; var ncxId: String? = null
             val base = path.substringBeforeLast('/', "")
             while (parser.eventType != XmlPullParser.END_DOCUMENT) {
                 currentCoroutineContext().ensureActive()
                 when (parser.eventType) {
-                    XmlPullParser.START_TAG -> when (parser.local()) {
-                        "title", "creator" -> capture = parser.local()
+                    XmlPullParser.START_TAG -> when (parser.xmlLocalName()) {
+                        "title", "creator" -> { capture = parser.xmlLocalName(); captureText.clear() }
                         "item" -> {
-                            val id = parser.attr("id"); val href = parser.attr("href")
-                            if (id != null && href != null && !href.contains(':')) items[id] = Item(LocalZipBook.resolve(base, href), parser.attr("media-type").orEmpty(), parser.attr("properties").orEmpty())
+                            val id = parser.xmlAttr("id"); val href = parser.xmlAttr("href")
+                            if (id != null && href != null && !href.contains(':')) items[id] = Item(LocalZipBook.resolve(base, href), parser.xmlAttr("media-type").orEmpty(), parser.xmlAttr("properties").orEmpty())
                         }
-                        "itemref" -> if (parser.attr("linear") != "no") parser.attr("idref")?.let(spine::add)
-                        "meta" -> if (parser.attr("name") == "cover") coverId = parser.attr("content")
-                        "spine" -> ncxId = parser.attr("toc")
+                        "itemref" -> if (parser.xmlAttr("linear") != "no") parser.xmlAttr("idref")?.let(spine::add)
+                        "meta" -> if (parser.xmlAttr("name") == "cover") coverId = parser.xmlAttr("content")
+                        "spine" -> ncxId = parser.xmlAttr("toc")
                     }
-                    XmlPullParser.TEXT -> when (capture) { "title" -> title += parser.text; "creator" -> author = author.orEmpty() + parser.text }
-                    XmlPullParser.END_TAG -> if (parser.local() == capture) capture = null
+                    XmlPullParser.TEXT -> if (capture != null) captureText.append(parser.text.orEmpty())
+                    XmlPullParser.END_TAG -> if (parser.xmlLocalName() == capture) {
+                        val value = captureText.toString().trim()
+                        if (value.isNotEmpty()) when (capture) {
+                            "title" -> titles += value
+                            "creator" -> creators += value
+                        }
+                        captureText.clear(); capture = null
+                    }
                 }; parser.next()
             }
-            Package(title.trim(), author?.trim(), spine.mapNotNull { items[it]?.path }, items,
+            Package(titles.firstOrNull().orEmpty(), creators.distinct().joinToString(", ").ifBlank { null }, spine.mapNotNull { items[it]?.path }, items,
                 items.values.firstOrNull { "cover-image" in it.properties.split(' ') }?.path ?: items[coverId]?.path, items[ncxId]?.path)
         } ?: throw BookParseException("EPUB package is missing")
         return path to pkg
@@ -154,20 +162,28 @@ internal object StructuredEpub {
         val result = mutableListOf<Triple<String, String, Int>>()
         val nav = pkg.items.values.firstOrNull { "nav" in it.properties.split(' ') }?.path
         if (nav != null) {
-            val job = currentCoroutineContext(); var navDepth = 0; var active = false; var listDepth = 0
+            val job = currentCoroutineContext(); var navDepth = 0; var activeNavDepth: Int? = null; var listDepth = 0
             var href: String? = null; val label = StringBuilder()
-            book.open(nav, 4L * 1024 * 1024)?.bufferedReader()?.use { reader ->
+            book.open(nav, 4L * 1024 * 1024)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                 HtmlBookEvents.parse(reader, { job.ensureActive() }, { tag ->
+                    val active = activeNavDepth != null && navDepth == activeNavDepth
                     when (tag.name) {
-                        "nav" -> if (!tag.closing) { navDepth++; if (tag.attrs["type"]?.split(' ')?.contains("toc") == true || tag.attrs["role"] == "doc-toc") active = true }
-                            else { navDepth--; if (navDepth == 0) active = false }
+                        "nav" -> if (!tag.closing) {
+                            navDepth++
+                            if (activeNavDepth == null && (tag.attrs["type"]?.split(' ')?.contains("toc") == true || tag.attrs["role"] == "doc-toc")) {
+                                activeNavDepth = navDepth
+                            }
+                        } else {
+                            if (activeNavDepth == navDepth) activeNavDepth = null
+                            navDepth = (navDepth - 1).coerceAtLeast(0)
+                        }
                         "ol", "ul" -> if (active) listDepth += if (tag.closing) -1 else 1
                         "a" -> if (active) {
                             if (!tag.closing) { href = tag.attrs["href"]; label.clear() }
                             else { href?.let { if (label.isNotBlank()) result += Triple(label.toString().trim(), link(nav, it), (listDepth - 1).coerceAtLeast(0)) }; href = null }
                         }
                     }
-                }, { if (active && href != null && label.length < 300) label.append(it.take(300 - label.length)) })
+                }, { if (activeNavDepth != null && navDepth == activeNavDepth && href != null && label.length < 300) label.append(it.take(300 - label.length)) })
             }
         }
         if (result.isEmpty() && pkg.ncx != null) book.open(pkg.ncx, 4L * 1024 * 1024)?.use { stream ->
@@ -176,13 +192,13 @@ internal object StructuredEpub {
             while (parser.eventType != XmlPullParser.END_DOCUMENT) {
                 currentCoroutineContext().ensureActive()
                 when (parser.eventType) {
-                    XmlPullParser.START_TAG -> when (parser.local()) {
+                    XmlPullParser.START_TAG -> when (parser.xmlLocalName()) {
                         "navPoint" -> { depth++; labels += StringBuilder(); targets += null; levels += depth }
                         "text" -> capture = true
-                        "content" -> if (targets.isNotEmpty()) targets[targets.lastIndex] = parser.attr("src")?.let { link(pkg.ncx, it) }
+                        "content" -> if (targets.isNotEmpty()) targets[targets.lastIndex] = parser.xmlAttr("src")?.let { link(pkg.ncx, it) }
                     }
                     XmlPullParser.TEXT -> if (capture && labels.isNotEmpty()) labels.last().append(parser.text)
-                    XmlPullParser.END_TAG -> when (parser.local()) {
+                    XmlPullParser.END_TAG -> when (parser.xmlLocalName()) {
                         "text" -> capture = false
                         "navPoint" -> {
                             if (targets.isNotEmpty() && labels.isNotEmpty() && levels.isNotEmpty()) {
@@ -201,17 +217,19 @@ internal object StructuredEpub {
         return result
     }
     private fun link(path: String, href: String): String {
-        if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:").containsMatchIn(href)) return href
+        if (URI_SCHEME.containsMatchIn(href)) return href
         val file = if (href.startsWith('#')) path else LocalZipBook.resolve(path.substringBeforeLast('/', ""), href)
         return file + if ('#' in href) "#" + java.net.URLDecoder.decode(href.substringAfter('#').replace("+", "%2B"), "UTF-8") else ""
     }
     private fun parser(input: InputStream) = Xml.newPullParser().apply { setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false); setInput(input, null) }
-    private fun XmlPullParser.local() = name?.substringAfterLast(':').orEmpty()
-    private fun XmlPullParser.attr(name: String): String? = (0 until attributeCount).firstOrNull { getAttributeName(it).substringAfterLast(':') == name }?.let(::getAttributeValue)
     private fun style(name: String) = when (name) {
         "b", "strong", "th" -> ContentStyle.BOLD; "i", "em" -> ContentStyle.ITALIC; "u" -> ContentStyle.UNDERLINE
         "s", "strike", "del" -> ContentStyle.STRIKE; "code", "pre" -> ContentStyle.CODE; "blockquote" -> ContentStyle.QUOTE
         "sub" -> ContentStyle.SUBSCRIPT; "sup" -> ContentStyle.SUPERSCRIPT; else -> null
     }
+    private val HIDDEN_TAGS = setOf("head", "script", "style")
+    private val LIST_TAGS = setOf("ol", "ul")
+    private val HEADING_TAG = Regex("h[1-6]")
+    private val URI_SCHEME = Regex("^[a-zA-Z][a-zA-Z0-9+.-]*:")
     private val BLOCKS = setOf("p", "div", "section", "article", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "pre", "tr")
 }

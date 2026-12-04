@@ -48,7 +48,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.TopMob.bookmt.R
-import com.TopMob.bookmt.domain.model.Book
 import com.TopMob.bookmt.presentation.util.formatDate
 import com.TopMob.bookmt.presentation.util.formatDuration
 import com.TopMob.bookmt.presentation.util.formatFileSize
@@ -63,7 +62,8 @@ fun BookDetailsScreen(
     onNavigateBack: () -> Unit,
     viewModel: BookDetailsViewModel = hiltViewModel(),
 ) {
-    val book by viewModel.book.collectAsStateWithLifecycle()
+    val bookState by viewModel.bookState.collectAsStateWithLifecycle()
+    val book = (bookState as? BookDetailsState.Loaded)?.book
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -132,13 +132,24 @@ fun BookDetailsScreen(
             )
         },
     ) { padding ->
-        val current = book
-        if (current == null) {
-            Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.book_details_loading))
+        when (val state = bookState) {
+            BookDetailsState.Loading -> {
+                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.book_details_loading))
+                }
+                return@Scaffold
             }
-            return@Scaffold
-        }
+            BookDetailsState.NotFound -> {
+                com.TopMob.bookmt.presentation.components.ComfortErrorState(
+                    message = stringResource(R.string.book_details_not_found),
+                    actionLabel = stringResource(R.string.action_back),
+                    onAction = onNavigateBack,
+                    modifier = Modifier.fillMaxSize().padding(padding),
+                )
+                return@Scaffold
+            }
+            is BookDetailsState.Loaded -> {
+                val current = state.book
 
         Column(
             modifier = Modifier
@@ -252,6 +263,8 @@ fun BookDetailsScreen(
             }
 
             Spacer(Modifier.height(24.dp))
+        }
+            }
         }
     }
 }

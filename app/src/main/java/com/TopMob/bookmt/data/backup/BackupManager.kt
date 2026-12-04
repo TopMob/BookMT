@@ -40,7 +40,7 @@ class BackupManager @Inject constructor(
                         snapshot.rawQuery("SELECT id, uri, format, cover_image_path FROM books", null).use { cursor ->
                             while (cursor.moveToNext()) {
                                 val id = cursor.getLong(0)
-                                val entry = "books/$id.${cursor.getString(2).lowercase().filter { it in 'a'..'z' }}"
+                                val entry = "books/$id.${cursor.getString(2).lowercase().filter { it in 'a'..'z' || it in '0'..'9' }}"
                                 val uri = Uri.parse(cursor.getString(1))
                                 val stream = context.contentResolver.openInputStream(uri)
                                     ?: error("Cannot back up book #$id: source is unavailable")
@@ -150,7 +150,7 @@ class BackupManager @Inject constructor(
             }
             // Never replace files that Room or DataStore have open. Apply before their next startup.
             val pending = File(context.filesDir, PENDING_DIR)
-            check(!pending.exists()) { "A restore is already pending; restart the app first" }
+            if (pending.exists()) check(pending.deleteRecursively()) { "Cannot replace pending backup" }
             check(staging.renameTo(pending)) { "Cannot stage backup for restart" }
         }.onFailure {
             File(context.filesDir, "restore-staging").deleteRecursively()
@@ -184,10 +184,14 @@ class BackupManager @Inject constructor(
             "$DATASTORE_DIR/${Constants.APP_SETTINGS_DATASTORE_NAME}.preferences_pb",
         )
 
-        private fun assetEntry(name: String): Boolean =
-            Regex("books/[0-9]+\\.[a-z]+").matches(name) ||
-                Regex("covers/[0-9]+\\.img").matches(name) ||
-                Regex("fonts/[a-zA-Z0-9-]+\\.(ttf|otf)").matches(name)
+        private val BOOKS_ASSET_REGEX = Regex("books/[0-9]+\\.[a-z0-9]+")
+        private val COVERS_ASSET_REGEX = Regex("covers/[0-9]+\\.img")
+        private val FONTS_ASSET_REGEX = Regex("fonts/[a-zA-Z0-9-]+\\.(ttf|otf)")
+
+        internal fun assetEntry(name: String): Boolean =
+            BOOKS_ASSET_REGEX.matches(name) ||
+                COVERS_ASSET_REGEX.matches(name) ||
+                FONTS_ASSET_REGEX.matches(name)
 
         /** Recover interrupted installs before Room or DataStore can open any live file. */
         fun applyPendingRestore(context: Context) {

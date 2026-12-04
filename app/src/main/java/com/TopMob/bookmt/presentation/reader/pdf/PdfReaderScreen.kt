@@ -18,7 +18,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -43,24 +45,27 @@ fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewMode
         onDispose { owner.lifecycle.removeObserver(observer); model.pause() }
     }
     val label = stringResource(R.string.reader_page_indicator, state.page + 1, state.count.coerceAtLeast(1))
-    Scaffold(topBar = { TopAppBar(title = { Text(state.book?.title ?: "PDF", maxLines = 1) },
+    Scaffold(topBar = { TopAppBar(title = { Text(state.book?.title ?: "PDF", maxLines = 1, overflow = TextOverflow.Ellipsis) },
         navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) } },
         actions = { IconButton(onClick = { showBookmarks = true }) { Icon(Icons.Filled.Bookmark, stringResource(R.string.bookmarks)) } }) },
         bottomBar = { Column(Modifier.navigationBarsPadding().padding(horizontal = 12.dp)) {
             var seek by remember { mutableStateOf<Float?>(null) }
+            val displayPage = seek?.roundToInt() ?: state.page
+            val displayLabel = stringResource(R.string.reader_page_indicator, displayPage + 1, state.count.coerceAtLeast(1))
             Slider(seek ?: state.page.toFloat(), { seek = it }, enabled = state.count > 1,
                 valueRange = 0f..(state.count - 1).coerceAtLeast(1).toFloat(),
-                onValueChangeFinished = { seek?.let { model.goTo(it.toInt()) }; seek = null })
+                onValueChangeFinished = { seek?.let { model.goTo(it.roundToInt()) }; seek = null })
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 TextButton(enabled = state.page > 0, onClick = { model.goTo(state.page - 1) }) { Text("‹") }
-                TextButton(onClick = { scale = 1f; pan = Offset.Zero }) { Text(label) }
+                TextButton(onClick = { scale = 1f; pan = Offset.Zero }) { Text(displayLabel) }
                 TextButton(enabled = state.page + 1 < state.count, onClick = { model.goTo(state.page + 1) }) { Text("›") }
                 IconButton(enabled = state.count > 0, onClick = { model.addBookmark(label) }) { Icon(Icons.Filled.Bookmark, stringResource(R.string.reader_add_bookmark)) }
             }
         } }) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
             state.bitmap?.let { bitmap ->
-                Image(bitmap.asImageBitmap(), label, modifier = Modifier.fillMaxSize().pointerInput(state.page) {
+                val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+                Image(imageBitmap, label, modifier = Modifier.fillMaxSize().pointerInput(state.page) {
                     detectTransformGestures { _, translation, zoom, _ ->
                         scale = (scale * zoom).coerceIn(1f, 5f)
                         val maxX = size.width * (scale - 1) / 2f
@@ -75,11 +80,15 @@ fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewMode
     }
     if (showBookmarks) AlertDialog(onDismissRequest = { showBookmarks = false },
         title = { Text(stringResource(R.string.bookmarks)) }, text = {
-            LazyColumn {
-                items(state.bookmarks, key = { it.id }) { bookmark ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        TextButton(modifier = Modifier.weight(1f), onClick = { model.goTo(bookmark.position); showBookmarks = false }) { Text(bookmark.textSnippet) }
-                        IconButton(onClick = { model.deleteBookmark(bookmark.id) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_delete)) }
+            if (state.bookmarks.isEmpty()) {
+                Text(stringResource(R.string.notes_empty), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                    items(state.bookmarks, key = { it.id }) { bookmark ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(modifier = Modifier.weight(1f), onClick = { model.goTo(bookmark.position); showBookmarks = false }) { Text(bookmark.textSnippet) }
+                            IconButton(onClick = { model.deleteBookmark(bookmark.id) }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_delete)) }
+                        }
                     }
                 }
             }

@@ -27,6 +27,16 @@ internal object SpeechAudio {
             return FloatArray(samples.size + silence.toInt()).also { samples.copyInto(it, 0, 0, samples.size) }
         }
         val silence = rate.toLong() * pauseMs.coerceIn(0, 3000) / 1000
-        return FloatArray(to - from + silence.toInt()).also { samples.copyInto(it, 0, from, to) }
+        val speechLength = to - from
+        val result = FloatArray(speechLength + silence.toInt())
+        samples.copyInto(result, 0, from, to)
+        // Soft 5ms edge ramp prevents clicks/pops between concatenated utterances.
+        val fadeSamples = minOf(rate * 5 / 1000, speechLength / 4)
+        for (i in 0 until fadeSamples) {
+            val gain = i.toFloat() / fadeSamples
+            result[i] *= gain
+            result[speechLength - 1 - i] *= gain
+        }
+        return result
     }
 }

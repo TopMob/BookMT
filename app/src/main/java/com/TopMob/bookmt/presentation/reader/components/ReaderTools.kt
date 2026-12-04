@@ -10,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -38,8 +41,19 @@ fun ReaderToolDialogs(state: ReaderUiState, viewModel: ReaderViewModel, onGoToPa
             onDismissRequest = viewModel::onDismissOverlay,
             title = { Text(stringResource(R.string.reader_search_book)) },
             text = { Column {
-                OutlinedTextField(state.searchQuery, viewModel::onSearchChange, singleLine = true,
-                    label = { Text(stringResource(R.string.action_search)) })
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = viewModel::onSearchChange,
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.action_search)) },
+                    trailingIcon = if (state.searchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { viewModel.onSearchChange("") }) {
+                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear))
+                            }
+                        }
+                    } else null,
+                )
                 if (state.searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 Text(stringResource(if (state.searchLimited) R.string.reader_search_limited else R.string.reader_search_count, state.searchResults.size))
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
@@ -77,10 +91,10 @@ fun ReaderToolDialogs(state: ReaderUiState, viewModel: ReaderViewModel, onGoToPa
 @Suppress("DEPRECATION")
 @Composable
 fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
-    onHighlight: (Int, Int, String, Int?) -> Unit, onNote: (Int, Int, String, String) -> Unit) {
+    onHighlight: (Int, Int, String, Int?) -> Unit, onNote: (Int, Int, String, String, Int?) -> Unit) {
     var value by remember(selection) { mutableStateOf(TextFieldValue(selection.page.text, selection.range)) }
     var note by remember { mutableStateOf("") }
-    var color by remember { mutableIntStateOf(0xFFFFD54F.toInt()) }
+    var color by remember { mutableIntStateOf(com.TopMob.bookmt.presentation.theme.HIGHLIGHT_COLORS.first()) }
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val start = value.selection.min
@@ -94,10 +108,16 @@ fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(vertical = 12.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(0xFFFFD54F, 0xFF81C784, 0xFF64B5F6, 0xFFF48FB1).forEachIndexed { index, argb ->
-                    FilterChip(color == argb.toInt(), { color = argb.toInt() },
+                com.TopMob.bookmt.presentation.theme.HIGHLIGHT_COLORS.forEachIndexed { index, argb ->
+                    FilterChip(
+                        selected = color == argb,
+                        onClick = { color = argb },
+                        leadingIcon = if (color == argb) {
+                            { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                        } else null,
                         label = { Text((index + 1).toString()) },
-                        colors = FilterChipDefaults.filterChipColors(containerColor = Color(argb), selectedContainerColor = Color(argb)))
+                        colors = FilterChipDefaults.filterChipColors(containerColor = Color(argb), selectedContainerColor = Color(argb)),
+                    )
                 }
             }
             OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.reader_note)) }, maxLines = 4)
@@ -115,7 +135,7 @@ fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
             val absoluteStart = selection.page.startOffset + start
             val absoluteEnd = selection.page.startOffset + end
             if (note.isBlank()) onHighlight(absoluteStart, absoluteEnd, selected, color)
-            else onNote(absoluteStart, absoluteEnd, selected, note.trim())
+            else onNote(absoluteStart, absoluteEnd, selected, note.trim(), color)
             onDismiss()
         }) { Text(stringResource(if (note.isBlank()) R.string.reader_highlight else R.string.action_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })

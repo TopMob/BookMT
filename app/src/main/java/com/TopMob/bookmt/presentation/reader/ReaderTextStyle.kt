@@ -22,6 +22,14 @@ import com.TopMob.bookmt.domain.model.ReaderFontFamily
 import com.TopMob.bookmt.domain.model.ReaderSettings
 import com.TopMob.bookmt.domain.model.ReaderTextAlignment
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+
+private val customFontCache = ConcurrentHashMap<String, FontFamily>()
+private val BOLD_SPAN = SpanStyle(fontWeight = FontWeight.Bold)
+private val ITALIC_SPAN = SpanStyle(fontStyle = FontStyle.Italic)
+private val UNDERLINE_SPAN = SpanStyle(textDecoration = TextDecoration.Underline)
+private val STRIKE_SPAN = SpanStyle(textDecoration = TextDecoration.LineThrough)
+private val CODE_SPAN = SpanStyle(fontFamily = FontFamily.Monospace)
 
 /** Builds a Compose [TextStyle] from domain [ReaderSettings] + the active reader text [color]. */
 fun ReaderSettings.toTextStyle(color: Color): TextStyle = TextStyle(
@@ -39,7 +47,10 @@ fun ReaderSettings.resolveFontFamily(): FontFamily {
     if (!path.isNullOrBlank()) {
         runCatching {
             val file = File(path)
-            if (file.exists() && file.canRead()) return FontFamily(Font(file))
+            if (file.exists() && file.canRead()) {
+                val key = "$path|${file.lastModified()}|${file.length()}"
+                return customFontCache.getOrPut(key) { FontFamily(Font(file)) }
+            }
         }
     }
     return fontFamily.toComposeFontFamily()
@@ -80,29 +91,31 @@ fun ReaderPage.richText(
             cursor = offset + 1
         }
         append(chapter.text.substring(cursor))
-        if (formatting) chapter.spans.forEach { span ->
+        if (formatting && chapter.spans.isNotEmpty()) {
             val fontSize = style.fontSize.value.takeIf { it.isFinite() } ?: 18f
-            val appearance = when (span.style) {
-                ContentStyle.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
-                ContentStyle.ITALIC, ContentStyle.QUOTE -> SpanStyle(fontStyle = FontStyle.Italic)
-                ContentStyle.UNDERLINE -> SpanStyle(textDecoration = TextDecoration.Underline)
-                ContentStyle.STRIKE -> SpanStyle(textDecoration = TextDecoration.LineThrough)
-                ContentStyle.CODE -> SpanStyle(fontFamily = FontFamily.Monospace)
-                ContentStyle.HEADING -> SpanStyle(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = (fontSize * when (span.level) { 1 -> 1.4f; 2 -> 1.25f; else -> 1.12f }).sp,
-                )
-                ContentStyle.SUBSCRIPT -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = (fontSize * .8f).sp)
-                ContentStyle.SUPERSCRIPT -> SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = (fontSize * .8f).sp)
+            chapter.spans.forEach { span ->
+                val appearance = when (span.style) {
+                    ContentStyle.BOLD -> BOLD_SPAN
+                    ContentStyle.ITALIC, ContentStyle.QUOTE -> ITALIC_SPAN
+                    ContentStyle.UNDERLINE -> UNDERLINE_SPAN
+                    ContentStyle.STRIKE -> STRIKE_SPAN
+                    ContentStyle.CODE -> CODE_SPAN
+                    ContentStyle.HEADING -> SpanStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = (fontSize * when (span.level) { 1 -> 1.4f; 2 -> 1.25f; else -> 1.12f }).sp,
+                    )
+                    ContentStyle.SUBSCRIPT -> SpanStyle(baselineShift = BaselineShift.Subscript, fontSize = (fontSize * .8f).sp)
+                    ContentStyle.SUPERSCRIPT -> SpanStyle(baselineShift = BaselineShift.Superscript, fontSize = (fontSize * .8f).sp)
+                }
+                val start = span.start.coerceIn(0, length)
+                val end = span.end.coerceIn(0, length)
+                if (start < end) addStyle(appearance, start, end)
             }
-            val start = span.start.coerceIn(0, length)
-            val end = span.end.coerceIn(0, length)
-            if (start < end) addStyle(appearance, start, end)
         }
         chapter.links.forEach { link ->
             val start = link.start.coerceIn(0, length)
             val end = link.end.coerceIn(0, length)
-            if (start < end) addStyle(SpanStyle(textDecoration = TextDecoration.Underline), start, end)
+            if (start < end) addStyle(UNDERLINE_SPAN, start, end)
         }
     }
     val placeholders = images.values.mapNotNull { image ->

@@ -41,6 +41,28 @@ class ReadAloudSegmentsTest {
         val start = text.indexOf("Значение")
         assertEquals(text.indexOf(" Конец"), speechBoundary(text, start))
     }
+
+    @Test fun longSentenceBreaksAtClausePunctuationBeforeArbitrarySpace() {
+        val firstClause = "Это очень длинная первая часть сложного предложения без единой точки в середине,"
+        val secondClause = " а затем идёт вторая часть которая специально растянута чтобы превысить лимит"
+        val text = firstClause + secondClause
+        val boundary = speechBoundary(text, 0, limit = 110)
+        assertEquals(firstClause.length, boundary)
+    }
+
+    @Test fun multiVoiceModeEmitsSpeakerRolesWithPreservedSourceOffsets() = runTest {
+        val text = "— Привет, — сказала Анна, — как дела?\n— Отлично! — ответил Максим."
+        val engine = CaptureEngine()
+        val analyzer = com.TopMob.bookmt.data.tts.HeuristicTextAnalyzer(com.TopMob.bookmt.util.TestDispatcherProvider())
+        val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+        ReadAloudUseCase(engine, analyzer).start(content, 0, 200, 600, multiVoice = true)
+        assertTrue(engine.segments.any { it.role == SpeakerRole.FEMALE_CHARACTER })
+        assertTrue(engine.segments.any { it.role == SpeakerRole.MALE_CHARACTER })
+        assertTrue(engine.segments.any { it.role == SpeakerRole.NARRATOR })
+        engine.segments.forEach {
+            assertEquals(it.text, text.substring(it.startOffset, it.endOffset))
+        }
+    }
     private class CaptureEngine : TtsEngine {
         override val state = MutableStateFlow(TtsPlaybackState())
         val segments = mutableListOf<TextSegment>()

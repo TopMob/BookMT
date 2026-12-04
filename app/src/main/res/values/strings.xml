@@ -140,4 +140,17 @@
     <string name="voice_female">Female · F1</string>
     <string name="voice_male">Male · M1</string>
     <string name="backup_restore_rolled_back">Restore failed. Your previous library was restored; the backup is retained for retry.</string>
+    <string name="book_details_not_found">Book not found</string>
+    <string name="notes_export_reselect">Choose notes to export again</string>
+    <string name="notes_export_write_error">Cannot write notes file</string>
+    <string name="notes_update_error">Cannot update notes</string>
+    <string name="reader_save_progress_error">Failed to save reading progress</string>
+    <string name="reader_save_time_error">Failed to save reading time</string>
+    <string name="reader_search_error">Failed to search book content</string>
+    <string name="reader_annotation_error">Unable to save annotation</string>
+    <string name="reader_tts_unavailable">Read aloud is unavailable</string>
+    <string name="reader_toc_empty">No table of contents available</string>
+    <string name="action_clear">Clear</string>
+    <string name="tts_multi_voice">Dialogue voices</string>
+    <string name="tts_multi_voice_desc">Use separate male and female character voices in dialogues</string>
 </resources>

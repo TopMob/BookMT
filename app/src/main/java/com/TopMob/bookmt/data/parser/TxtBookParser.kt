@@ -15,6 +15,7 @@ import java.io.InputStream
  */
 class TxtBookParser(
     private val dispatchers: DispatcherProvider,
+    private val temporaryDirectory: java.io.File? = null,
 ) : BookParser {
 
     override val format: BookFormat = BookFormat.TXT
@@ -29,37 +30,12 @@ class TxtBookParser(
     override suspend fun parse(input: InputStream, fileName: String): BookContent =
         parseTo(input, fileName, MemoryBookDestination())
 
-    private fun splitIntoChapters(text: String): List<RawChapter> {
-        val lines = text.lines()
-        val chapters = mutableListOf<RawChapter>()
-        val current = StringBuilder()
-        var currentTitle = DEFAULT_TITLE
-
-        fun flush() {
-            if (current.isNotEmpty()) {
-                chapters += RawChapter(currentTitle, current.toString())
-                current.clear()
-            }
-        }
-
-        for (line in lines) {
-            if (CHAPTER_HEADING.matches(line.trim())) {
-                flush()
-                currentTitle = line.trim()
-            }
-            current.append(line).append('\n')
-        }
-        flush()
-
-        return chapters.ifEmpty { listOf(RawChapter(DEFAULT_TITLE, text)) }
-    }
-
     override suspend fun parseTo(input: InputStream, fileName: String, destination: com.TopMob.bookmt.domain.parser.BookContentDestination): BookContent =
         withContext(dispatchers.io) {
             val builder = StructuredBookBuilder(destination)
             var index = 0
             builder.beginSource("chapter:$index", DEFAULT_TITLE)
-            StreamingTextSource.copy(input).use { source -> source.read { fragment ->
+            StreamingTextSource.copy(input, temporaryDirectory).use { source -> source.read { fragment ->
                 if (fragment.startOfLine && fragment.text.length < 300 && CHAPTER_HEADING.matches(fragment.text.trim())) {
                     if (builder.position > 0) index++
                     builder.beginSource("chapter:$index", fragment.text.trim())

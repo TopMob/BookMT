@@ -62,7 +62,7 @@ fun SettingsHome(onOpen: (SettingsPage) -> Unit, readerOnly: Boolean = false) {
 /** Local dragging previews a value; expensive text layout and persistence happen once on release. */
 @Composable
 fun CommittedPreferenceSlider(value: Float, range: ClosedFloatingPointRange<Float>,
-    label: @Composable (Float) -> String, onCommit: (Float) -> Unit) {
+    label: @Composable (Float) -> String, steps: Int = 0, onCommit: (Float) -> Unit) {
     var draft by remember(value) { mutableFloatStateOf(value) }
     val latestCommit by rememberUpdatedState(onCommit)
     val currentDraft by rememberUpdatedState(draft)
@@ -71,5 +71,5 @@ fun CommittedPreferenceSlider(value: Float, range: ClosedFloatingPointRange<Floa
         onDispose { if (currentDraft != persistedValue) latestCommit(currentDraft) }
     }
     Text(label(draft), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 16.dp))
-    Slider(draft, { draft = it }, valueRange = range, onValueChangeFinished = { if (draft != value) onCommit(draft) })
+    Slider(draft, { draft = it }, valueRange = range, steps = steps, onValueChangeFinished = { if (draft != value) onCommit(draft) })
 }

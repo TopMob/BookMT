@@ -22,7 +22,7 @@ internal object StructuredFb2 {
         var events = 0
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
             if (++events % 128 == 0) currentCoroutineContext().ensureActive()
-            val tag = parser.name?.substringAfterLast(':')?.lowercase().orEmpty()
+            val tag = parser.fb2Tag()
             header.event(parser)
             when (parser.eventType) {
                 XmlPullParser.START_TAG -> {
@@ -30,7 +30,7 @@ internal object StructuredFb2 {
                     elements += tag
                     when (tag) {
                         "body" -> {
-                            inBody = true; auxiliary = parser.attr("name") in setOf("notes", "comments")
+                            inBody = true; auxiliary = parser.fb2Attribute("name") in AUXILIARY_BODY_NAMES
                             builder.beginSource("fb2:body:${bodyIndex++}", if (auxiliary) "Notes" else header.bookTitle.ifBlank { "Book" }, auxiliary)
                         }
                         "section" -> if (inBody) {
@@ -44,12 +44,12 @@ internal object StructuredFb2 {
                         }
                         "p", "v", "text-author" -> if (inBody) { builder.newline(); paragraphDepth++ }
                         "empty-line" -> if (inBody) builder.append("\n")
-                        "image" -> if (inBody) parser.attr("href")?.let { builder.image(it.removePrefix("#"), parser.attr("alt").orEmpty()) }
-                        "a" -> if (inBody) parser.attr("href")?.let { builder.startLink(tag, it) }
-                        "binary" -> { binaryId = parser.attr("id"); binary = if (binaryId != null) Fb2BinaryData() else null }
+                        "image" -> if (inBody) parser.fb2Attribute("href")?.let { builder.image(it.removePrefix("#"), parser.fb2Attribute("alt").orEmpty()) }
+                        "a" -> if (inBody) parser.fb2Attribute("href")?.let { builder.startLink(tag, it) }
+                        "binary" -> { binaryId = parser.fb2Attribute("id"); binary = if (binaryId != null) Fb2BinaryData() else null }
                     }
                     if (inBody) {
-                        parser.attr("id")?.let { builder.anchor("#$it") }
+                        parser.fb2Attribute("id")?.let { builder.anchor("#$it") }
                         style(tag)?.let { builder.startStyle(tag, it) }
                     }
                 }
@@ -92,7 +92,7 @@ internal object StructuredFb2 {
         builder.flush()
         return destination.finish(header.bookTitle.ifBlank { name.substringBeforeLast('.') }, header.bookAuthor, TableOfContents(builder.toc))
     }
-    private fun XmlPullParser.attr(name: String): String? = (0 until attributeCount).firstOrNull { getAttributeName(it).substringAfterLast(':') == name }?.let(::getAttributeValue)
+    private val AUXILIARY_BODY_NAMES = setOf("notes", "comments")
     private fun style(tag: String) = when (tag) {
         "strong" -> ContentStyle.BOLD; "emphasis" -> ContentStyle.ITALIC; "strikethrough" -> ContentStyle.STRIKE
         "code" -> ContentStyle.CODE; "cite", "poem", "epigraph" -> ContentStyle.QUOTE; "text-author" -> ContentStyle.ITALIC; "th" -> ContentStyle.BOLD; "sub" -> ContentStyle.SUBSCRIPT; "sup" -> ContentStyle.SUPERSCRIPT; else -> null

@@ -6,6 +6,8 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.data.tts.HeuristicTextAnalyzer
 import com.TopMob.bookmt.data.tts.OnnxTtsEngine
+import com.TopMob.bookmt.data.tts.SupertonicTtsBackend
+import com.TopMob.bookmt.data.tts.TtsModelBackend
 import com.TopMob.bookmt.domain.tts.TextAnalyzer
 import com.TopMob.bookmt.domain.tts.TtsEngine
 import dagger.Module
@@ -25,5 +27,13 @@ object TtsModule {
 
     @Provides
     @Singleton
-    fun provideTtsEngine(@ApplicationContext context: Context, dispatchers: DispatcherProvider): TtsEngine = OnnxTtsEngine(context, dispatchers)
+    fun provideTtsModelBackend(): TtsModelBackend = SupertonicTtsBackend()
+
+    @Provides
+    @Singleton
+    fun provideTtsEngine(
+        @ApplicationContext context: Context,
+        dispatchers: DispatcherProvider,
+        backend: TtsModelBackend,
+    ): TtsEngine = OnnxTtsEngine(context, dispatchers, backend)
 }

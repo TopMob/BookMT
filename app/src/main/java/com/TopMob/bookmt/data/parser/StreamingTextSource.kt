@@ -36,8 +36,8 @@ internal class StreamingTextSource private constructor(private val file: File, p
     }
     override fun close() { file.delete() }
     companion object {
-        suspend fun copy(input: InputStream): StreamingTextSource {
-            val file = File.createTempFile("bookmt-text-", ".tmp")
+        suspend fun copy(input: InputStream, directory: File? = null): StreamingTextSource {
+            val file = File.createTempFile("bookmt-text-", ".tmp", directory)
             try {
                 file.outputStream().buffered().use { out ->
                     val bytes = ByteArray(64 * 1024); var size = 0L

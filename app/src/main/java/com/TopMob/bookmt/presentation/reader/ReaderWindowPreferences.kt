@@ -12,7 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -85,15 +88,40 @@ fun BrightnessOverride(enabled: Boolean, level: Float) {
 /** Thin left-edge gesture region: dragging up brightens, down dims (relative to height). */
 @Composable
 fun BrightnessEdgeStrip(level: Float, onLevelChange: (Float) -> Unit) {
+    val activity = LocalContext.current.findActivity()
     val currentLevel by rememberUpdatedState(level)
+    val latestCommit by rememberUpdatedState(onLevelChange)
+    var draft by remember { mutableStateOf<Float?>(null) }
     Box(
         modifier = Modifier
             .fillMaxHeight()
             .width(32.dp)
-            .pointerInput(Unit) {
-                detectVerticalDragGestures { _, dragAmount ->
-                    val delta = -dragAmount / size.height
-                    onLevelChange((currentLevel + delta).coerceIn(0.01f, 1f))
+            .pointerInput(activity) {
+                detectVerticalDragGestures(
+                    onDragStart = { draft = currentLevel },
+                    onDragEnd = {
+                        draft?.let(latestCommit)
+                        draft = null
+                    },
+                    onDragCancel = {
+                        val window = activity?.window
+                        val attrs = window?.attributes
+                        if (window != null && attrs != null) {
+                            attrs.screenBrightness = currentLevel.coerceIn(0.01f, 1f)
+                            window.attributes = attrs
+                        }
+                        draft = null
+                    },
+                ) { _, dragAmount ->
+                    val base = draft ?: currentLevel
+                    val next = (base - dragAmount / size.height).coerceIn(0.01f, 1f)
+                    draft = next
+                    val window = activity?.window
+                    val attrs = window?.attributes
+                    if (window != null && attrs != null) {
+                        attrs.screenBrightness = next
+                        window.attributes = attrs
+                    }
                 }
             },
     )

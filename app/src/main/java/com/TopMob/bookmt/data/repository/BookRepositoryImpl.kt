@@ -58,6 +58,8 @@ class BookRepositoryImpl(
         fileName: String,
         mimeType: String?,
     ): Resource<Book> = withContext(dispatchers.io) {
+        var newStoredUri: String? = null
+        var newCover: String? = null
         try {
             // Avoid duplicates: a book already imported from this URI is returned as-is.
             bookDao.getByUri(uri)?.let { return@withContext Resource.Success(it.toDomain()) }
@@ -69,8 +71,10 @@ class BookRepositoryImpl(
 
             val storedUri = assets.copyBookToStorage(uri, parser.format)
             bookDao.getByUri(storedUri)?.let { return@withContext Resource.Success(it.toDomain()) }
+            newStoredUri = storedUri
             val metadata = openStream(storedUri).use { parser.parseMetadata(it, fileName) }
             val cover = assets.saveCoverImage(metadata.coverImageBytes)
+            newCover = cover
 
             val entity = Book(
                 uri = storedUri,
@@ -93,6 +97,10 @@ class BookRepositoryImpl(
                 ?: return@withContext Resource.Error(IllegalStateException("Insert failed"))
             Resource.Success(saved)
         } catch (t: Throwable) {
+            withContext(kotlinx.coroutines.NonCancellable) {
+                assets.deleteUnreferencedCover(newCover)
+                newStoredUri?.let { assets.deleteOwnedBookIfUnreferenced(it) }
+            }
             if (t is CancellationException) throw t
             Resource.Error(t)
         }
@@ -180,13 +188,20 @@ class BookRepositoryImpl(
 
     override suspend fun deleteBook(bookId: Long) {
         withContext(dispatchers.io) {
+            var deletedBook: Book? = null
+            var cacheDirToDelete: File? = null
             assets.withAssetLock {
                 val book = bookDao.getById(bookId) ?: return@withAssetLock
+                val domainBook = book.toDomain()
+                deletedBook = domainBook
+                // Compute cache directory before deleting the source file (key depends on file size & mtime).
+                cacheDirToDelete = contentLoader.cacheDirectoryFor(domainBook)
                 contentLoader.clearMemoryIfMatches(book.uri)
                 bookDao.deleteById(bookId)
                 assets.deleteOwnedBookIfUnreferenced(book.uri)
                 assets.deleteUnreferencedCover(book.coverImagePath)
             }
+            deletedBook?.let { contentLoader.invalidate(it, cacheDirToDelete) }
         }
     }
 

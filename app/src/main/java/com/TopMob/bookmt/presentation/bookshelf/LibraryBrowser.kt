@@ -97,6 +97,7 @@ fun LibraryBrowser(state: BookshelfUiState, callbacks: LibraryCallbacks, snackba
         }
     }
     fun closeSearch() { keyboard?.hide(); draft = ""; callbacks.search(""); searching = false }
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     BackHandler(searching && !selected && !drawer.isOpen) { closeSearch() }
     val density = LocalDensity.current
     var fabHeight by remember { mutableIntStateOf(0) }
@@ -163,7 +164,15 @@ fun LibraryBrowser(state: BookshelfUiState, callbacks: LibraryCallbacks, snackba
                             }
                         }
                     }
-                    progress?.let { Text(stringResource(R.string.library_import_progress, it.completed, it.total), Modifier.padding(vertical = 8.dp)) }
+                    progress?.let {
+                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(stringResource(R.string.library_import_progress, it.completed, it.total))
+                            LinearProgressIndicator(
+                                progress = { it.completed.toFloat() / it.total.coerceAtLeast(1) },
+                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            )
+                        }
+                    }
                     if (draft != state.query.searchQuery) Text(stringResource(R.string.library_searching), Modifier.padding(vertical = 8.dp))
                 }
             }

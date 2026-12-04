@@ -72,8 +72,11 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
         PreferenceToggle(stringResource(R.string.reader_volume_keys), settings.volumeKeysEnabled) { v -> update { it.copy(volumeKeysEnabled = v) } }
         PreferenceToggle(stringResource(R.string.reader_keep_awake), settings.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }
         PreferenceToggle(stringResource(R.string.reader_manual_brightness), settings.brightnessOverrideEnabled) { v -> update { it.copy(brightnessOverrideEnabled = v) } }
-        if (settings.brightnessOverrideEnabled) Slider(settings.brightnessLevel,
-            { v -> update { it.copy(brightnessLevel = v) } }, valueRange = 0.01f..1f)
+        if (settings.brightnessOverrideEnabled) CommittedPreferenceSlider(
+            settings.brightnessLevel,
+            0.01f..1f,
+            { "${(it * 100).toInt()}%" },
+        ) { v -> update { it.copy(brightnessLevel = v) } }
         CommittedPreferenceSlider(settings.verticalMarginDp.toFloat(), 0f..64f,
             { stringResource(R.string.reader_vertical_margin, it.toInt()) }) { value -> update { it.copy(verticalMarginDp = value.toInt()) } }
         Text(stringResource(R.string.reader_orientation))
@@ -88,8 +91,11 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
                 })
             }
         }
-        Text(stringResource(R.string.reader_auto_interval, settings.autoPageSeconds))
-        Slider(settings.autoPageSeconds.toFloat(), { v -> update { it.copy(autoPageSeconds = v.toInt()) } }, valueRange = 5f..180f)
+        CommittedPreferenceSlider(
+            settings.autoPageSeconds.toFloat(),
+            5f..180f,
+            { stringResource(R.string.reader_auto_interval, it.toInt()) },
+        ) { v -> update { it.copy(autoPageSeconds = v.toInt()) } }
         TextButton(enabled = !importing, onClick = { fontPicker.launch(arrayOf("*/*")) }) {
             Text(stringResource(R.string.reader_import_font))
         }

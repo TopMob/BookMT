@@ -120,6 +120,7 @@ class DiskBookCache(private val root: File) {
         private const val CACHE_VERSION = 3
         const val BLOCK_SIZE = 24_000
         private const val MAGIC = 0x424D5443
+        private val ASSET_FILE_REGEX = Regex("asset-[a-f0-9]{64}")
         private fun hash(value: String) = MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
         private fun readDocument(directory: File, key: String): BookContent {
@@ -138,7 +139,7 @@ class DiskBookCache(private val root: File) {
                 val assets = buildMap {
                     repeat(input.count()) {
                         val id = input.string(); val file = input.string()
-                        check(file.matches(Regex("asset-[a-f0-9]{64}")) && File(directory, file).isFile)
+                        check(file.matches(ASSET_FILE_REGEX) && File(directory, file).isFile)
                         put(id, File(directory, file).absolutePath)
                     }
                 }

@@ -73,5 +73,14 @@ class RestoreTransactionTest {
         assertFalse(File(temporary.root, "journal").exists())
     }
 
+    @Test fun backupAssetEntryAcceptsAlphanumericFormatsAndRejectsTraversal() {
+        assertTrue(BackupManager.assetEntry("books/1.fb2"))
+        assertTrue(BackupManager.assetEntry("books/42.epub"))
+        assertTrue(BackupManager.assetEntry("covers/7.img"))
+        assertTrue(BackupManager.assetEntry("fonts/literata-regular.ttf"))
+        assertFalse(BackupManager.assetEntry("books/../1.fb2"))
+        assertFalse(BackupManager.assetEntry("books/1.FB2"))
+    }
+
     private class SimulatedProcessDeath : Error()
 }

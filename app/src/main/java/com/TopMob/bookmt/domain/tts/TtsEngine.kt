@@ -57,4 +57,17 @@ data class TtsPlaybackState(
     val sessionId: Long = 0L,
 )
 
-enum class TtsStatus { IDLE, PREPARING, PLAYING, PAUSED, STOPPED, ERROR }
+enum class TtsStatus {
+    IDLE,
+    PREPARING,
+    PLAYING,
+    PAUSED,
+    STOPPED,
+    ERROR;
+
+    val isActive: Boolean
+        get() = this == PREPARING || this == PLAYING || this == PAUSED
+
+    val isRunning: Boolean
+        get() = this == PREPARING || this == PLAYING
+}

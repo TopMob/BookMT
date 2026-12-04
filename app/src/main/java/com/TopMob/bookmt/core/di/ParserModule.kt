@@ -25,12 +25,17 @@ object ParserModule {
 
     @Provides
     @IntoSet
-    fun provideTxtParser(dispatchers: DispatcherProvider): BookParser = TxtBookParser(dispatchers)
+    fun provideTxtParser(
+        dispatchers: DispatcherProvider,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+    ): BookParser = TxtBookParser(dispatchers, context.cacheDir)
 
     @Provides
     @IntoSet
-    fun provideMarkdownParser(dispatchers: DispatcherProvider): BookParser =
-        MarkdownBookParser(dispatchers)
+    fun provideMarkdownParser(
+        dispatchers: DispatcherProvider,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+    ): BookParser = MarkdownBookParser(dispatchers, context.cacheDir)
 
     @Provides
     @IntoSet

@@ -96,7 +96,8 @@ class PdfReaderViewModel @Inject constructor(
                         val pdf = renderer ?: error("PDF closed")
                         pdf.openPage(page).use { source ->
                             // Bound bitmap memory, including unusually tall or wide pages.
-                            val scale = minOf(2f, 2048f / maxOf(source.width, source.height))
+                            val maxDimension = maxOf(source.width, source.height).coerceAtLeast(1)
+                            val scale = minOf(2f, 2048f / maxDimension)
                             val bitmap = Bitmap.createBitmap((source.width * scale).toInt().coerceAtLeast(1),
                                 (source.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                             try {
@@ -139,13 +140,16 @@ class PdfReaderViewModel @Inject constructor(
     fun pause() {
         val start = sessionStart ?: return
         sessionStart = null
+        val elapsed = SystemClock.elapsedRealtime() - start
+        if (elapsed <= 0L) return
         viewModelScope.launch(NonCancellable) {
-            try { repository.addReadingTime(id, SystemClock.elapsedRealtime() - start) }
+            try { repository.addReadingTime(id, elapsed) }
             catch (e: Exception) { mutable.update { it.copy(error = e.message) } }
         }
     }
     override fun onCleared() {
         pause()
+        renderJob?.cancel()
         mutable.update { it.copy(bitmap = null) }
         viewModelScope.launch(NonCancellable + dispatchers.io) {
             mutex.withLock { renderer?.close(); renderer = null; temporary?.delete() }

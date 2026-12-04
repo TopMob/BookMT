@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
@@ -72,20 +73,20 @@ class BookshelfViewModel @Inject constructor(
 
     init {
         viewModelScope.launch { query.collect {
-            libraryPreferences.saveQuery(it)
             savedState["search"] = it.searchQuery
             savedState["tags"] = ArrayList(it.tags)
             savedState["status"] = it.status.name
             savedState["format"] = it.format?.name
+            withContext(dispatchers.io) { libraryPreferences.saveQuery(it) }
         } }
-        viewModelScope.launch { viewMode.collect { libraryPreferences.saveViewMode(it) } }
+        viewModelScope.launch { viewMode.collect { withContext(dispatchers.io) { libraryPreferences.saveViewMode(it) } } }
     }
     val importProgress = documentImport.progress
-    fun onImportDocuments(uris: List<android.net.Uri>) = viewModelScope.launch {
+    fun onImportDocuments(uris: List<android.net.Uri>) = libraryAction {
         val failures = documentImport.import(uris).failures
         if (failures.isNotEmpty()) transientError.value = failures.joinToString("\n")
     }
-    fun onPrepareOffline() = viewModelScope.launch {
+    fun onPrepareOffline() = libraryAction {
         val failures = documentImport.prepareLibrary()
         if (failures.isNotEmpty()) transientError.value = failures.joinToString("\n")
     }

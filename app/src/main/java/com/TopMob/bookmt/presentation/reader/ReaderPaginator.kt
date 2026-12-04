@@ -26,6 +26,8 @@ class ReaderPage private constructor(val startOffset: Int, val length: Int, val 
 }
 
 object ReaderPaginator {
+    private val BREAK_CHARS = charArrayOf(' ', '\n', '\t')
+
     fun paginate(content: BookContent, charBudget: Int = 4000, adaptive: Boolean = false,
         checkCancelled: () -> Unit = {}, fit: ((String) -> Int)? = null): List<ReaderPage> =
         content.chapters.indices.flatMap { paginateChapter(content, it, charBudget, adaptive, checkCancelled,
@@ -55,7 +57,7 @@ object ReaderPaginator {
             if (adaptive && fit != null) window = (fitted + fitted / 3 + 64).coerceIn(minOf(128, charBudget), charBudget)
             end = cursor + fitted
             if (end < text.length) {
-                val boundary = text.lastIndexOfAny(charArrayOf(' ', '\n', '\t'), end - 1)
+                val boundary = text.lastIndexOfAny(BREAK_CHARS, end - 1)
                 if (boundary >= cursor + fitted / 2) end = boundary + 1
                 if (end > cursor && text[end - 1].isHighSurrogate()) end--
             }

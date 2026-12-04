@@ -140,9 +140,19 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             startAfterLicense = true
         })
     val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(state.autoPaging, state.showControls, state.overlay, selection, editing, state.currentPage, state.settings.autoPageSeconds) {
+    LaunchedEffect(
+        state.autoPaging,
+        state.showControls,
+        state.overlay,
+        selection,
+        editing,
+        state.paginationReady,
+        state.currentPage,
+        state.totalPages,
+        state.settings.autoPageSeconds,
+    ) {
         if (state.autoPaging && !state.showControls && state.overlay == ReaderOverlay.NONE && selection == null && editing == null) {
-            if (state.currentPage >= state.totalPages) viewModel.stopAutoPaging()
+            if (state.paginationReady && state.currentPage >= state.totalPages) viewModel.stopAutoPaging()
             else {
                 while (true) {
                     kotlinx.coroutines.delay(state.settings.autoPageSeconds * 1000L)
@@ -152,25 +162,16 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
         }
     }
     BackHandler(state.overlay != ReaderOverlay.NONE) { viewModel.onDismissOverlay() }
-    val positionWarning = stringResource(R.string.reader_position_warning)
-    val openError = stringResource(R.string.reader_open_error)
-    LaunchedEffect(state.errorMessage, positionWarning, openError) {
-        state.errorMessage?.takeIf { state.content != null }?.let { message ->
-            val displayMessage = when (message) {
-                "Some older bookmarks could not be accurately mapped to the text. Check them in the bookmarks list." ->
-                    positionWarning
-                "Failed to open book content" ->
-                    openError
-                else -> message
-            }
-            snackbar.showSnackbar(displayMessage)
+    val resolvedError = state.errorMessage?.let { resolveReaderErrorMessage(it) }
+    LaunchedEffect(state.errorMessage, resolvedError) {
+        if (state.content != null && resolvedError != null) {
+            snackbar.showSnackbar(resolvedError)
             viewModel.onErrorShown()
         }
     }
 
     val navigationEnabled = state.overlay == ReaderOverlay.NONE && selection == null && editing == null
-    val volumeKeysEnabled = state.settings.volumeKeysEnabled && navigationEnabled &&
-        state.tts.status !in setOf(TtsStatus.PLAYING, TtsStatus.PREPARING, TtsStatus.PAUSED)
+    val volumeKeysEnabled = state.settings.volumeKeysEnabled && navigationEnabled && !state.tts.status.isActive
 
     ReaderKeyNavigation(
         volumeEnabled = volumeKeysEnabled,
@@ -183,38 +184,36 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
         onNavigate = { action, event ->
             when (action) {
                 ReaderNavigationAction.PAGE_NEXT -> {
-                    if (event.repeatCount > 0) true
-                    else {
-                        turnPage?.invoke(1)
-                        true
-                    }
+                    val pageAction = turnPage ?: return@ReaderKeyNavigation false
+                    if (event.repeatCount == 0) pageAction(1)
+                    true
                 }
                 ReaderNavigationAction.PAGE_PREVIOUS -> {
-                    if (event.repeatCount > 0) true
-                    else {
-                        turnPage?.invoke(-1)
-                        true
-                    }
+                    val pageAction = turnPage ?: return@ReaderKeyNavigation false
+                    if (event.repeatCount == 0) pageAction(-1)
+                    true
                 }
                 ReaderNavigationAction.LINE_NEXT -> {
                     val lineAction = scrollLine
                     if (lineAction != null) {
                         lineAction(1)
                         true
-                    } else if (event.repeatCount == 0) {
-                        turnPage?.invoke(1)
+                    } else {
+                        val pageAction = turnPage ?: return@ReaderKeyNavigation false
+                        if (event.repeatCount == 0) pageAction(1)
                         true
-                    } else true
+                    }
                 }
                 ReaderNavigationAction.LINE_PREVIOUS -> {
                     val lineAction = scrollLine
                     if (lineAction != null) {
                         lineAction(-1)
                         true
-                    } else if (event.repeatCount == 0) {
-                        turnPage?.invoke(-1)
+                    } else {
+                        val pageAction = turnPage ?: return@ReaderKeyNavigation false
+                        if (event.repeatCount == 0) pageAction(-1)
                         true
-                    } else true
+                    }
                 }
             }
         }
@@ -261,17 +260,19 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             onGoTo = { viewModel.onShowOverlay(ReaderOverlay.GO_TO) },
             onReturn = if (state.canReturn) viewModel::returnToPreviousPosition else null,
             onAutoPage = viewModel::toggleAutoPaging,
-            onShareNotes = {
-                val text = buildString {
-                    appendLine(state.book?.title.orEmpty())
-                    state.bookmarks.sortedBy { it.position }.forEach {
-                        appendLine(); appendLine(it.chapterTitle.orEmpty()); appendLine(it.textSnippet)
-                        it.note?.let { note -> appendLine(note) }
+            onShareNotes = if (state.bookmarks.isNotEmpty()) {
+                {
+                    val text = buildString {
+                        appendLine(state.book?.title.orEmpty())
+                        state.bookmarks.sortedBy { it.position }.forEach {
+                            appendLine(); appendLine(it.chapterTitle.orEmpty()); appendLine(it.textSnippet)
+                            it.note?.let { note -> appendLine(note) }
+                        }
                     }
+                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, text), null))
                 }
-                context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, text), null))
-            },
+            } else null,
             onToggleTheme = {
                 val dark = theme == com.TopMob.bookmt.domain.model.ReaderTheme.NIGHT ||
                     theme == com.TopMob.bookmt.domain.model.ReaderTheme.AMOLED_BLACK
@@ -307,14 +308,14 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                 onStopTts = viewModel::onStopTts,
                 paginationReady = state.paginationReady,
                 onResumeSavedTts = if ((state.book?.listeningPosition ?: 0) > 0 && state.book?.listeningPosition != state.currentOffset &&
-                    state.tts.status !in setOf(TtsStatus.PLAYING, TtsStatus.PAUSED, TtsStatus.PREPARING)) {
+                    !state.tts.status.isActive) {
                     { resumeSavedSpeech = true
                         if (state.settings.ttsLicenseAccepted) startSpeech(true) else { showTtsLicense = true } }
                 } else null,
             )
         }
 
-        val ttsActive = state.tts.status in setOf(TtsStatus.PLAYING, TtsStatus.PAUSED, TtsStatus.PREPARING)
+        val ttsActive = state.tts.status.isActive
         if (!state.showControls && ttsActive) {
             Surface(
                 modifier = Modifier
@@ -402,6 +403,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
         ) {
             TableOfContentsPanel(
                 entries = state.content?.tableOfContents?.entries.orEmpty(),
+                currentOffset = state.currentOffset,
                 onEntryClick = {
                     viewModel.jumpToOffset(it.offset)
                     viewModel.onDismissOverlay()
@@ -448,7 +450,15 @@ private fun ReaderSurface(
     modifier: Modifier = Modifier,
 ) {
     val content = state.content
-    val textStyle = remember(state.settings, colors.text) { state.settings.toTextStyle(colors.text) }
+    val s = state.settings
+    val textStyle = remember(
+        s.fontSizeSp,
+        s.lineSpacingMultiplier,
+        s.fontFamily,
+        s.customFontPath,
+        s.textAlignment,
+        colors.text,
+    ) { s.toTextStyle(colors.text) }
     when {
         state.isLoading -> Box(Modifier.fillMaxSize()) {
             com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))
@@ -456,7 +466,7 @@ private fun ReaderSurface(
 
         content == null -> Box(Modifier.fillMaxSize()) {
             com.TopMob.bookmt.presentation.components.ComfortErrorState(
-                message = stringResource(R.string.reader_open_error),
+                message = state.errorMessage?.let { resolveReaderErrorMessage(it) } ?: stringResource(R.string.reader_open_error),
                 actionLabel = stringResource(R.string.reader_rebuild_cache),
                 onAction = onRebuildCache, modifier = Modifier.align(Alignment.Center))
         }
@@ -482,10 +492,29 @@ private fun ReaderSurface(
             onToggleControls = onToggleControls,
             modifier = modifier,
             formatting = state.settings.bookFormatting,
-            spokenSegment = state.tts.currentSegment.takeIf { state.tts.status in setOf(TtsStatus.PLAYING, TtsStatus.PAUSED, TtsStatus.PREPARING) },
+            spokenSegment = state.tts.currentSegment.takeIf { state.tts.status.isActive },
             onContentError = onContentError,
             onRebuildCache = onRebuildCache,
-            prioritizeAudio = state.tts.status in setOf(TtsStatus.PLAYING, TtsStatus.PREPARING),
+            prioritizeAudio = state.tts.status.isRunning,
         )
     }
+}
+
+@Composable
+private fun resolveReaderErrorMessage(message: String): String = when (message) {
+    "Some older bookmarks could not be accurately mapped to the text. Check them in the bookmarks list." ->
+        stringResource(R.string.reader_position_warning)
+    "Failed to open book", "Failed to open book content" ->
+        stringResource(R.string.reader_open_error)
+    "Failed to save reading progress" ->
+        stringResource(R.string.reader_save_progress_error)
+    "Failed to save reading time" ->
+        stringResource(R.string.reader_save_time_error)
+    "Failed to search book content" ->
+        stringResource(R.string.reader_search_error)
+    "Unable to save annotation" ->
+        stringResource(R.string.reader_annotation_error)
+    "Read aloud is unavailable" ->
+        stringResource(R.string.reader_tts_unavailable)
+    else -> message
 }

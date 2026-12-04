@@ -11,9 +11,8 @@ import kotlinx.coroutines.ensureActive
 import org.xmlpull.v1.XmlPullParser
 import java.io.InputStream
 
-internal fun XmlPullParser.fb2Tag(): String = name?.substringAfterLast(':')?.lowercase().orEmpty()
-internal fun XmlPullParser.fb2Attribute(name: String): String? =
-    (0 until attributeCount).firstOrNull { getAttributeName(it).substringAfterLast(':') == name }?.let(::getAttributeValue)
+internal fun XmlPullParser.fb2Tag(): String = xmlLocalName().lowercase()
+internal fun XmlPullParser.fb2Attribute(name: String): String? = xmlAttr(name)
 
 /** Only the book's title-info; scanner/document authors and translated-source metadata stay separate. */
 internal class Fb2Description {
@@ -26,9 +25,9 @@ internal class Fb2Description {
     private val authorParts = linkedMapOf<String, StringBuilder>()
     private val authors = mutableListOf<String>()
     val coverIds = linkedSetOf<String>()
-    val bookTitle get() = title.toString().trim().replace(Regex("\\s+"), " ")
+    val bookTitle get() = title.toString().trim().replace(WHITESPACE_REGEX, " ")
     val bookAuthor get() = authors.distinct().joinToString(", ").ifBlank { null }
-    val description get() = annotation.toString().lines().map { it.trim().replace(Regex("[ \\t]+"), " ") }
+    val description get() = annotation.toString().lines().map { it.trim().replace(HORIZONTAL_SPACE_REGEX, " ") }
         .filter { it.isNotEmpty() }.joinToString("\n").ifBlank { null }
 
     fun event(parser: XmlPullParser) {
@@ -42,7 +41,7 @@ internal class Fb2Description {
                     tag == "author" && elements.size == infoDepth + 1 -> {
                         authorDepth = elements.size; authorParts.clear()
                     }
-                    authorDepth > 0 && elements.size == authorDepth + 1 && tag in setOf("first-name", "middle-name", "last-name", "nickname") -> authorParts[tag] = StringBuilder()
+                    authorDepth > 0 && elements.size == authorDepth + 1 && tag in AUTHOR_PART_TAGS -> authorParts[tag] = StringBuilder()
                     tag == "annotation" && elements.size == infoDepth + 1 -> annotationDepth = elements.size
                     tag == "image" && parent == "coverpage" && coverIds.size < 16 ->
                         parser.fb2Attribute("href")?.takeIf { it.startsWith("#") && it.length > 1 }?.let { coverIds += it.drop(1) }
@@ -61,7 +60,7 @@ internal class Fb2Description {
                     (full.ifBlank { authorParts["nickname"]?.toString()?.trim().orEmpty() }).takeIf { it.isNotEmpty() }?.let { if (authors.size < 100) authors += it }
                     authorDepth = 0; authorParts.clear()
                 }
-                if (annotationDepth > 0 && tag in setOf("p", "v", "subtitle", "empty-line") && annotation.length < 16_384) annotation.append('\n')
+                if (annotationDepth > 0 && tag in ANNOTATION_BREAK_TAGS && annotation.length < 16_384) annotation.append('\n')
                 if (tag == "annotation" && elements.size == annotationDepth) annotationDepth = 0
                 if (tag == "title-info" && elements.size == infoDepth) infoDepth = 0
                 if (elements.isNotEmpty()) elements.removeAt(elements.lastIndex)
@@ -69,6 +68,13 @@ internal class Fb2Description {
         }
     }
     fun metadata(name: String, cover: ByteArray? = null) = BookMetadata(bookTitle.ifBlank { name.substringBeforeLast('.') }, bookAuthor, cover, description)
+
+    private companion object {
+        val WHITESPACE_REGEX = Regex("\\s+")
+        val HORIZONTAL_SPACE_REGEX = Regex("[ \\t]+")
+        val AUTHOR_PART_TAGS = setOf("first-name", "middle-name", "last-name", "nickname")
+        val ANNOTATION_BREAK_TAGS = setOf("p", "v", "subtitle", "empty-line")
+    }
 }
 
 /** A broken/oversized optional image never discards the book's readable text. */

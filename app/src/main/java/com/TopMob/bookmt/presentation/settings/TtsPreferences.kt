@@ -26,12 +26,38 @@ fun TtsPreferences(settings: ReaderSettings, update: ((ReaderSettings) -> Reader
         FilterChip(settings.ttsMaleVoice, { update { it.copy(ttsMaleVoice = true) } },
             label = { Text(stringResource(R.string.tts_male)) })
     }
-    Text(stringResource(R.string.tts_speed, settings.ttsSpeed))
-    Slider(settings.ttsSpeed, { value -> update { it.copy(ttsSpeed = value) } }, valueRange = 0.75f..1.5f, steps = 14)
-    Text(stringResource(R.string.tts_sentence_pause, settings.ttsSentencePauseMs))
-    Slider(settings.ttsSentencePauseMs.toFloat(), { value -> update { it.copy(ttsSentencePauseMs = value.toInt()) } }, valueRange = 0f..1000f, steps = 19)
-    Text(stringResource(R.string.tts_paragraph_pause, settings.ttsParagraphPauseMs))
-    Slider(settings.ttsParagraphPauseMs.toFloat(), { value -> update { it.copy(ttsParagraphPauseMs = value.toInt()) } }, valueRange = 0f..1500f, steps = 29)
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(stringResource(R.string.tts_multi_voice), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.tts_multi_voice_desc), style = MaterialTheme.typography.bodySmall)
+        }
+        Switch(
+            checked = settings.ttsMultiVoice,
+            onCheckedChange = { enabled -> update { it.copy(ttsMultiVoice = enabled) } },
+        )
+    }
+    CommittedPreferenceSlider(
+        settings.ttsSpeed,
+        0.75f..1.5f,
+        { stringResource(R.string.tts_speed, it) },
+        steps = 14,
+    ) { value -> update { it.copy(ttsSpeed = value) } }
+    CommittedPreferenceSlider(
+        settings.ttsSentencePauseMs.toFloat(),
+        0f..1000f,
+        { stringResource(R.string.tts_sentence_pause, it.toInt()) },
+        steps = 19,
+    ) { value -> update { it.copy(ttsSentencePauseMs = value.toInt()) } }
+    CommittedPreferenceSlider(
+        settings.ttsParagraphPauseMs.toFloat(),
+        0f..1500f,
+        { stringResource(R.string.tts_paragraph_pause, it.toInt()) },
+        steps = 29,
+    ) { value -> update { it.copy(ttsParagraphPauseMs = value.toInt()) } }
     Text(stringResource(R.string.tts_settings_hint), style = MaterialTheme.typography.bodySmall)
     TextButton(onClick = { license = true }) { Text(stringResource(R.string.tts_license)) }
     if (license) TtsLicenseDialog(onDismiss = { license = false }) {

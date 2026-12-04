@@ -59,4 +59,29 @@ class TextAnchorsTest {
         assertTrue(resolved.matched)
         assertEquals(updated.chapters[0].text.indexOf("\n"), resolved.offset)
     }
+
+    @Test fun multiChapterFallbackRespectsNeedlePriority() {
+        val uniqueQuote = "Редкая фраза в третьей главе, которая встречается только здесь."
+        val old = book(
+            "Первая глава без совпадений.",
+            "Вторая глава с другим текстом.",
+            "Начало третьей главы. $uniqueQuote Продолжение текста.",
+        )
+        val offset = old.chapters[2].startOffset + old.chapters[2].text.indexOf(uniqueQuote)
+        val anchor = TextAnchors.capture(old, offset)!!.encode()
+        // Move the target paragraph to a different chapter and change sourceId so fallback scans remainder.
+        val moved = BookContent(
+            "Book",
+            null,
+            listOf(
+                Chapter(0, "One", "Совсем другое начало.", 0, "new-0", 0),
+                Chapter(1, "Two", "Другая середина.", 22, "new-1", 0),
+                Chapter(2, "Three", "Вставка. $uniqueQuote Продолжение текста.", 38, "new-2", 0),
+            ),
+            TableOfContents.EMPTY,
+        )
+        val resolved = TextAnchors.resolve(moved, anchor, 0)
+        assertTrue(resolved.matched)
+        assertEquals(moved.chapters[2].startOffset + moved.chapters[2].text.indexOf(uniqueQuote), resolved.offset)
+    }
 }

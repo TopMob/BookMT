@@ -14,19 +14,24 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** Bundled neural synthesis. Never delegates to Android TTS or downloads models. */
-class OnnxTtsEngine(private val context: Context, private val dispatchers: DispatcherProvider) : TtsEngine {
+/** Offline neural synthesis backed by a pluggable [TtsModelBackend]. Never delegates to Android TTS or downloads models. */
+class OnnxTtsEngine(
+    private val context: Context,
+    private val dispatchers: DispatcherProvider,
+    private val backend: TtsModelBackend = SupertonicTtsBackend(),
+) : TtsEngine {
     private val mutableState = MutableStateFlow(TtsPlaybackState())
     override val state = mutableState.asStateFlow()
     private val nativeMutex = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + dispatchers.default)
-    private var runtime: OfflineTts? = null
+    private var session: TtsSynthesisSession? = null
     @Volatile private var runtimeGeneration = 0L
     private var assignment: VoiceAssignment? = null
     @Volatile private var stopped = true
     @Volatile private var paused = false
     private val audioLock = Any()
     private var track: AudioTrack? = null
+    private var trackFramesWritten = 0L
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -50,10 +55,10 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
         override fun onReceive(context: Context?, intent: Intent?) { pause() }
     }
 
-    override suspend fun availableVoices() = listOf(DefaultVoices.female, DefaultVoices.male)
+    override suspend fun availableVoices() = backend.descriptor.voices
 
     override suspend fun prepare(assignment: VoiceAssignment, bookId: Long?) = withContext(dispatchers.default) {
-        if (state.value.status in setOf(TtsStatus.PLAYING, TtsStatus.PAUSED, TtsStatus.PREPARING)) stop()
+        if (state.value.status.isActive) stop()
         nativeMutex.withLock {
             runtimeGeneration++
             stopped = false
@@ -66,11 +71,11 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                 ContextCompat.startForegroundService(context, Intent(context, TtsPlaybackService::class.java))
                 withTimeout(10_000) { TtsPlaybackService.ready.first { it } }
                 ensureRunning()
-                if (runtime == null) runtime = createBundledRuntime(context)
+                if (session == null) session = backend.createSession(context)
                 ensureRunning()
             } catch (e: Throwable) {
-                runtime?.release()
-                runtime = null
+                session?.release()
+                session = null
                 fail(e)
                 throw e
             }
@@ -87,18 +92,21 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                 ContextCompat.registerReceiver(context, noisyReceiver,
                     IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
                 receiverRegistered = true
-                val tts = checkNotNull(runtime) { context.getString(R.string.tts_error_not_prepared) }
+                val activeSession = checkNotNull(session) { context.getString(R.string.tts_error_not_prepared) }
                 val voices = checkNotNull(assignment)
                 // Bound prefetched passages and keep all native calls on one producer.
-                segments.filter { it.text.any(Char::isLetterOrDigit) }.map { segment ->
+                segments.mapNotNull { segment ->
+                    val normalized = SpeechTextNormalizer.normalize(segment.text)
+                    if (normalized.text.none(Char::isLetterOrDigit)) null else segment to normalized
+                }.map { (segment, normalized) ->
                     awaitUnpaused()
                     val voice = voices.voiceFor(segment.role)
                     val job = currentCoroutineContext()[Job]!!
-                    val audio = tts.generateWithConfigAndCallback(segment.text,
-                        GenerationConfig(sid = voice.speakerId, speed = voice.speed,
-                            numSteps = 8, extra = mapOf("lang" to "ru"))) {
-                        if (stopped || !job.isActive) 0 else 1
-                    }
+                    val audio = activeSession.synthesize(
+                        text = normalized.text,
+                        voice = voice,
+                        language = normalized.language,
+                    ) { stopped || !job.isActive }
                     ensureRunning()
                     check(audio.samples.isNotEmpty()) { context.getString(R.string.tts_error_empty_audio) }
                     segment to audio
@@ -108,16 +116,16 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                         currentSegment = segment, currentOffset = segment.startOffset) }
                     play(SpeechAudio.trimAndPad(audio.samples, audio.sampleRate, segment.pauseAfterMs), audio.sampleRate)
                     ensureRunning()
-                    mutableState.update { it.copy(status = if (paused) TtsStatus.PAUSED else TtsStatus.PREPARING) }
                 }
+                drainTrack()
                 mutableState.update { it.copy(status = TtsStatus.IDLE, currentSegment = null) }
             } catch (e: Throwable) { fail(e); throw e }
             finally {
-                synchronized(audioLock) { track?.release(); track = null }
+                synchronized(audioLock) { track?.release(); track = null; trackFramesWritten = 0L }
                 if (receiverRegistered) { context.unregisterReceiver(noisyReceiver); receiverRegistered = false }
                 abandonFocus()
-                runtime?.release()
-                runtime = null
+                session?.release()
+                session = null
             }
         }
     }
@@ -143,6 +151,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                 .setBufferSizeInBytes(bufferBytes)
                 .build()
             track = newTrack
+            trackFramesWritten = 0L
             return newTrack
         }
     }
@@ -157,25 +166,33 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
             }
         }
         mutableState.update { it.copy(status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING) }
-        val baseHeadPosition = output.playbackHeadPosition.toLong() and 0xffffffffL
         var written = 0
         while (written < samples.size) {
             awaitUnpaused()
             val count = synchronized(audioLock) {
-                if (paused || stopped) 0 else output.write(samples, written,
-                    minOf(4096, samples.size - written), AudioTrack.WRITE_NON_BLOCKING)
+                if (paused || stopped || track !== output) 0 else output.write(samples, written,
+                    minOf(4096, samples.size - written), AudioTrack.WRITE_NON_BLOCKING).also {
+                    if (it > 0) trackFramesWritten += it
+                }
             }
             check(count >= 0) { context.getString(R.string.tts_error_playback, count) }
             written += count
             if (count == 0) delay(10)
         }
-        // Drain the final buffer so sentence endings are not clipped.
-        val targetHead = baseHeadPosition + written
-        while ((output.playbackHeadPosition.toLong() and 0xffffffffL) < targetHead) {
+    }
+
+    /** Drain the streaming buffer once at the end of playback so the last phrase is not clipped. */
+    private suspend fun drainTrack() {
+        val (output, targetHead) = synchronized(audioLock) { track to trackFramesWritten }
+        if (output == null || targetHead <= 0L) return
+        while (true) {
             awaitUnpaused()
+            val head = synchronized(audioLock) {
+                if (stopped || track !== output) -1L else output.playbackHeadPosition.toLong() and 0xffffffffL
+            }
+            if (head < 0L || head >= targetHead) break
             delay(15)
         }
-        delay(20)
     }
 
     private suspend fun ensureRunning() {
@@ -191,7 +208,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
         pausePlayback()
     }
     private fun pausePlayback() {
-        if (stopped || state.value.status !in setOf(TtsStatus.PLAYING, TtsStatus.PREPARING)) return
+        if (stopped || !state.value.status.isRunning) return
         paused = true
         synchronized(audioLock) { track?.pause() }
         mutableState.update { it.copy(status = TtsStatus.PAUSED) }
@@ -214,6 +231,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
                 track?.release()
             } catch (_: Exception) {}
             track = null
+            trackFramesWritten = 0L
         }
         mutableState.update { it.copy(status = TtsStatus.STOPPED, currentSegment = null) }
     }
@@ -223,7 +241,7 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
         cleanupScope.launch {
             nativeMutex.withLock {
                 // A new reader may have started before asynchronous cleanup acquires the lock.
-                if (generation == runtimeGeneration) { runtime?.release(); runtime = null }
+                if (generation == runtimeGeneration) { session?.release(); session = null }
             }
         }
     }
@@ -251,14 +269,6 @@ class OnnxTtsEngine(private val context: Context, private val dispatchers: Dispa
     }
     companion object {
         /** Shared with the native smoke test to exercise the exact packaged configuration. */
-        fun createBundledRuntime(context: Context): OfflineTts {
-            val base = "tts/supertonic-3"
-            return OfflineTts(context.assets, OfflineTtsConfig(model = OfflineTtsModelConfig(
-                supertonic = OfflineTtsSupertonicModelConfig(
-                    durationPredictor = "$base/duration_predictor.int8.onnx", textEncoder = "$base/text_encoder.int8.onnx",
-                    vectorEstimator = "$base/vector_estimator.int8.onnx", vocoder = "$base/vocoder.int8.onnx",
-                    ttsJson = "$base/tts.json", unicodeIndexer = "$base/unicode_indexer.bin", voiceStyle = "$base/voice.bin"),
-                numThreads = 2, provider = "cpu")))
-        }
+        fun createBundledRuntime(context: Context): OfflineTts = SupertonicTtsBackend.createRuntime(context)
     }
 }

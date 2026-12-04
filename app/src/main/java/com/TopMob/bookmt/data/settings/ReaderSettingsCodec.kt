@@ -39,6 +39,7 @@ internal object ReaderSettingsCodec {
             orientation = decodeEnum(this[Keys.ORIENTATION], ReaderOrientation.entries, defaults.orientation),
             autoPageSeconds = this[Keys.AUTO_PAGE_SECONDS] ?: defaults.autoPageSeconds,
             ttsMaleVoice = this[Keys.TTS_MALE] ?: defaults.ttsMaleVoice,
+            ttsMultiVoice = this[Keys.TTS_MULTI_VOICE] ?: defaults.ttsMultiVoice,
             ttsSpeed = this[Keys.TTS_SPEED] ?: defaults.ttsSpeed,
             ttsLicenseAccepted = this[Keys.TTS_LICENSE] ?: defaults.ttsLicenseAccepted,
             bookFormatting = this[Keys.BOOK_FORMATTING] ?: defaults.bookFormatting,
@@ -83,6 +84,7 @@ internal object ReaderSettingsCodec {
         this[Keys.ORIENTATION] = s.orientation.name
         this[Keys.AUTO_PAGE_SECONDS] = s.autoPageSeconds
         this[Keys.TTS_MALE] = s.ttsMaleVoice
+        this[Keys.TTS_MULTI_VOICE] = s.ttsMultiVoice
         this[Keys.TTS_SPEED] = s.ttsSpeed
         this[Keys.TTS_LICENSE] = s.ttsLicenseAccepted
         this[Keys.BOOK_FORMATTING] = s.bookFormatting
@@ -106,6 +108,7 @@ internal object ReaderSettingsCodec {
         val TTS_SENTENCE_PAUSE = intPreferencesKey("tts_sentence_pause_ms")
         val TTS_PARAGRAPH_PAUSE = intPreferencesKey("tts_paragraph_pause_ms")
         val TTS_MALE = booleanPreferencesKey("tts_male")
+        val TTS_MULTI_VOICE = booleanPreferencesKey("tts_multi_voice")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
         val TTS_LICENSE = booleanPreferencesKey("supertonic_3_license_accepted")
         val FULL_SCREEN = booleanPreferencesKey("full_screen")

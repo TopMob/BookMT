@@ -43,7 +43,7 @@ class CoverEditorLifecycleTest {
                 DefaultDispatcherProvider(), storageDir = File(root, "books"))
             val imported = CompletableDeferred<String>()
             instrumentation.runOnMainSync {
-                val model = BookDetailsViewModel(SavedStateHandle(mapOf(Screen.ARG_BOOK_ID to id)), repository, context)
+                val model = BookDetailsViewModel(SavedStateHandle(mapOf(Screen.ARG_BOOK_ID to id)), repository, DefaultDispatcherProvider(), context)
                 store.put("editor", model)
                 model.importCover(Uri.fromFile(source)) { imported.complete(it) }
             }

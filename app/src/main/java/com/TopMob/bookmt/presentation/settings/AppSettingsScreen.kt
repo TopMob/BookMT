@@ -10,7 +10,6 @@ import com.TopMob.bookmt.presentation.util.formatFileSize
 import android.content.Context
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,10 +17,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -39,9 +36,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -50,8 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,9 +52,7 @@ import com.TopMob.bookmt.domain.model.AppLanguage
 import com.TopMob.bookmt.domain.model.ReaderFontFamily
 import com.TopMob.bookmt.domain.model.ReaderSettings
 import com.TopMob.bookmt.domain.model.ReaderTextAlignment
-import com.TopMob.bookmt.domain.model.ReaderTheme
 import com.TopMob.bookmt.domain.model.ReadingMode
-import java.io.File
 
 /**
  * Dedicated, app-wide settings screen — reached from the bookshelf top bar. Layout-specific reading
@@ -85,14 +75,13 @@ fun AppSettingsScreen(
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HOME.name) }
     var restoreUri by rememberSaveable { mutableStateOf<String?>(null) }
     var license by rememberSaveable { mutableStateOf(false) }
-    val page = SettingsPage.valueOf(pageName)
+    val page = SettingsPage.entries.firstOrNull { it.name == pageName } ?: SettingsPage.HOME
     val holder = rememberSaveableStateHolder()
     BackHandler(page != SettingsPage.HOME) { pageName = SettingsPage.HOME.name }
     val context = LocalContext.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     val exportMessage = stringResource(R.string.backup_exported)
-    val importMessage = stringResource(R.string.backup_imported)
     val failMessage = stringResource(R.string.backup_failed)
 
     // Export: write a ZIP to a user-chosen location. Import: read one and restart to reload data.
@@ -123,7 +112,10 @@ fun AppSettingsScreen(
         confirmButton = { TextButton(onClick = { val uri = restoreUri; restoreUri = null
             uri?.let { viewModel.onImportBackup(android.net.Uri.parse(it)) } }) { Text(stringResource(R.string.settings_restore_action)) } },
         dismissButton = { TextButton(onClick = { restoreUri = null }) { Text(stringResource(R.string.action_cancel)) } })
-    if (license) TtsLicenseDialog({ license = false }) { license = false }
+    if (license) TtsLicenseDialog({ license = false }) {
+        viewModel.onUpdateReaderSettings { it.copy(ttsLicenseAccepted = true) }
+        license = false
+    }
     Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }, topBar = {
         TopAppBar(title = { Text(stringResource(page.title)) }, navigationIcon = {
             IconButton(onClick = { if (page == SettingsPage.HOME) onNavigateBack() else pageName = SettingsPage.HOME.name }) {
@@ -188,12 +180,8 @@ private fun LibraryStatistics(value: LibrarySummary?) {
 /** Relaunches the app so Room/DataStore re-open the freshly restored files. */
 private fun restartApp(context: Context) {
     val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-    // A separate task/process start avoids losing the relaunch when the old process exits.
-    val intent = Intent.makeRestartActivityTask(launch.component)
-    val pending = android.app.PendingIntent.getActivity(context, 0, intent,
-        android.app.PendingIntent.FLAG_CANCEL_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-    val alarms = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-    alarms.set(android.app.AlarmManager.ELAPSED_REALTIME, android.os.SystemClock.elapsedRealtime() + 1000, pending)
+    val intent = Intent.makeRestartActivityTask(launch.component).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
     Runtime.getRuntime().exit(0)
 }
 
@@ -226,54 +214,6 @@ private fun AppLanguage.labelRes(): Int = when (this) {
     AppLanguage.SYSTEM -> R.string.language_system
     AppLanguage.ENGLISH -> R.string.language_english
     AppLanguage.RUSSIAN -> R.string.language_russian
-}
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text = label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
-@Composable
-private fun SectionLabel(text: String) {
-    Spacer(Modifier.height(16.dp))
-    Text(text = text, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
-    Spacer(Modifier.height(8.dp))
-}
-
-@Composable
-private fun <T> ChipRow(
-    options: List<T>,
-    selected: T,
-    label: @Composable (T) -> String,
-    onSelect: (T) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        options.forEach { option ->
-            FilterChip(
-                selected = option == selected,
-                onClick = { onSelect(option) },
-                label = { Text(label(option)) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReaderTheme.label(): String = when (this) {
-    ReaderTheme.DAY -> stringResource(R.string.settings_theme_day)
-    ReaderTheme.SEPIA -> stringResource(R.string.settings_theme_sepia)
-    ReaderTheme.NIGHT -> stringResource(R.string.settings_theme_night)
-    ReaderTheme.AMOLED_BLACK -> stringResource(R.string.settings_theme_amoled)
-    ReaderTheme.CUSTOM -> stringResource(R.string.settings_theme_custom)
 }
 
 @Composable

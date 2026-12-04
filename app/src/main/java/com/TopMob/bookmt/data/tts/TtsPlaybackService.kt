@@ -50,7 +50,7 @@ class TtsPlaybackService : Service() {
                 // Continuous user-started playback; safety timeout of 60 minutes prevents leaks.
                 if (active && !wakeLock.isHeld) wakeLock.acquire(60 * 60 * 1000L)
                 if (!active && wakeLock.isHeld) wakeLock.release()
-                if (state.status in setOf(TtsStatus.IDLE, TtsStatus.STOPPED, TtsStatus.ERROR)) {
+                if (state.status in STOPPED_STATUSES) {
                     stoppedNormally = true
                     ready.value = false
                     stopForeground(STOP_FOREGROUND_REMOVE)
@@ -78,7 +78,7 @@ class TtsPlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == null) {
-            val isPlaybackActive = engine.state.value.status in setOf(TtsStatus.PLAYING, TtsStatus.PREPARING, TtsStatus.PAUSED)
+            val isPlaybackActive = engine.state.value.status in ACTIVE_STATUSES
             // Android 8.0+ requires startForeground within 5 seconds of startForegroundService
             startPlaybackForeground(engine.state.value.status)
             if (isPlaybackActive) {
@@ -133,13 +133,15 @@ class TtsPlaybackService : Service() {
         scope.cancel()
         if (wakeLock.isHeld) wakeLock.release()
         session.release()
-        if (!stoppedNormally && engine.state.value.status in setOf(TtsStatus.PLAYING, TtsStatus.PREPARING, TtsStatus.PAUSED)) engine.stop()
+        if (!stoppedNormally && engine.state.value.status in ACTIVE_STATUSES) engine.stop()
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
         val ready = MutableStateFlow(false)
+        private val STOPPED_STATUSES = setOf(TtsStatus.IDLE, TtsStatus.STOPPED, TtsStatus.ERROR)
+        private val ACTIVE_STATUSES = setOf(TtsStatus.PLAYING, TtsStatus.PREPARING, TtsStatus.PAUSED)
         private const val CHANNEL = "offline_speech"
         private const val NOTIFICATION = 701
         private const val PAUSE = "com.TopMob.bookmt.tts.PAUSE"

@@ -1,7 +1,7 @@
 package com.TopMob.bookmt.domain.model
 
 /**
- * A book as the rest of the app reasons about it (pure domain type вЂ” no Room/Android dependencies).
+ * A book as the rest of the app reasons about it (pure domain type — no Room/Android dependencies).
  *
  * @property id Stable local identifier (Room primary key).
  * @property uri Content URI / file path the book was imported from.
@@ -51,7 +51,7 @@ data class Book(
      * position is into the recorded progress. Null until there's enough signal to estimate.
      */
     val estimatedTotalChars: Int?
-        get() = if (progress > 0.01f && lastReadPosition > 0) {
+        get() = if (format != BookFormat.PDF && progress > 0.01f && lastReadPosition > 0) {
             (lastReadPosition / progress).toInt()
         } else {
             null
@@ -59,7 +59,7 @@ data class Book(
 
     /** Average reading speed in characters per minute, or null if not enough data. */
     val charsPerMinute: Double?
-        get() = if (totalReadingTimeMs > 60_000L && lastReadPosition > 0) {
+        get() = if (format != BookFormat.PDF && totalReadingTimeMs > 60_000L && lastReadPosition > 0) {
             lastReadPosition / (totalReadingTimeMs / 60_000.0)
         } else {
             null

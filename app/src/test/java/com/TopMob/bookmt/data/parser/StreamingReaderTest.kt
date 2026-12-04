@@ -20,6 +20,15 @@ class StreamingReaderTest {
         assertTrue(tags.any { it.name == "br" && it.selfClosing })
         assertFalse(tags.any { it.name.startsWith("!") })
     }
+    @Test fun htmlTokenizerIgnoresAttributesOnClosingTags() {
+        val tags = mutableListOf<HtmlBookEvents.Tag>()
+        HtmlBookEvents.parse("<p class=\"lead\">Text</p class=\"ignored\" id=\"bad\">".reader(), {}, tags::add, {})
+        val open = tags.first { !it.closing }
+        val close = tags.first { it.closing }
+        assertEquals("lead", open.attrs["class"])
+        assertTrue(close.attrs.isEmpty())
+    }
+
     @Test fun blockFlushPreservesWordsWhitespaceAndOpenStyles() {
         val destination = MemoryBookDestination(); val builder = StructuredBookBuilder(destination)
         val text = "Слова и пробелы ".repeat(8000)

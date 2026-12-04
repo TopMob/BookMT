@@ -7,6 +7,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
@@ -33,6 +35,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,7 +49,7 @@ import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.domain.model.TocEntry
 
 /**
- * Right-anchored slide-in drawer chrome with a dismiss scrim. Used for both the Notes &amp;
+ * Left-anchored slide-in drawer chrome with a dismiss scrim. Used for both the Notes &amp;
  * Bookmarks panel and the Table of Contents so they share consistent behavior.
  */
 @Composable
@@ -63,7 +67,11 @@ fun ReaderSideDrawer(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(palette.scrim.copy(alpha = palette.scrimAlpha))
-                    .clickable(onClick = onDismiss),
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onDismiss,
+                    ),
             )
         }
         AnimatedVisibility(
@@ -164,6 +172,7 @@ fun NotesBookmarksPanel(
 fun TableOfContentsPanel(
     entries: List<TocEntry>,
     onEntryClick: (TocEntry) -> Unit,
+    currentOffset: Int = -1,
 ) {
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         Text(
@@ -172,17 +181,35 @@ fun TableOfContentsPanel(
             fontWeight = FontWeight.SemiBold,
         )
         Spacer(Modifier.padding(4.dp))
-        LazyColumn(modifier = Modifier.fillMaxSize()) {
-            itemsIndexed(items = entries, key = { index, entry -> "${entry.offset}_${entry.level}_$index" }) { _, entry ->
+        if (entries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.reader_toc_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            return
+        }
+        val activeIndex = remember(entries, currentOffset) {
+            if (currentOffset >= 0) entries.indexOfLast { it.offset <= currentOffset } else -1
+        }
+        val listState = rememberLazyListState()
+        LaunchedEffect(activeIndex) {
+            if (activeIndex >= 0) listState.scrollToItem(activeIndex)
+        }
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+            itemsIndexed(items = entries, key = { index, entry -> "${entry.offset}_${entry.level}_$index" }) { index, entry ->
+                val isCurrent = index == activeIndex
                 Text(
                     text = entry.title,
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary else Color.Unspecified,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { onEntryClick(entry) }
-                        .padding(start = (entry.level * 16).dp, top = 12.dp, bottom = 12.dp),
+                        .padding(start = (entry.level.coerceAtMost(5) * 16).dp, top = 12.dp, bottom = 12.dp),
                 )
             }
         }

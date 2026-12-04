@@ -48,6 +48,7 @@ internal class BookContentLoader(
         cachedContent?.takeIf { key != null && it.key == key }?.let { return it.content }
 
         return contentMutex.withLock {
+            cachedContent?.takeIf { key != null && it.key == key }?.let { return@withLock it.content }
             val disk = cacheDir?.let { DiskBookCache(it) }
             val diskKey = file?.let { disk?.key(it, book.format) }
             var content = diskKey?.let { disk?.read(it) }
@@ -84,16 +85,18 @@ internal class BookContentLoader(
         }
     }
 
-    suspend fun invalidate(book: Book?) {
+    fun cacheDirectoryFor(book: Book): File? {
+        val dir = cacheDir ?: return null
+        val uri = Uri.parse(book.uri)
+        val source = if (uri.scheme == "file") uri.path?.let { File(it) } else null
+        return source?.takeIf { it.isFile }?.let { File(dir, DiskBookCache(dir).key(it, book.format)) }
+    }
+
+    suspend fun invalidate(book: Book?, precomputedCacheDir: File? = null) {
         contentMutex.withLock {
             cachedContent = null
-            if (book == null || cacheDir == null) return@withLock
-            val uri = Uri.parse(book.uri)
-            val source = if (uri.scheme == "file") uri.path?.let { File(it) } else null
-            if (source != null) {
-                val key = DiskBookCache(cacheDir).key(source, book.format)
-                File(cacheDir, key).deleteRecursively()
-            }
+            val target = precomputedCacheDir ?: book?.let(::cacheDirectoryFor) ?: return@withLock
+            target.deleteRecursively()
         }
     }
 

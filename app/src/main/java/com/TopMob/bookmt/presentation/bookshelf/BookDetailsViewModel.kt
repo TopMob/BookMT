@@ -10,16 +10,25 @@ import com.TopMob.bookmt.presentation.navigation.Screen
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+sealed interface BookDetailsState {
+    data object Loading : BookDetailsState
+    data object NotFound : BookDetailsState
+    data class Loaded(val book: Book) : BookDetailsState
+}
 
 /** Backs the book details/edit screen: observes one book and persists user edits to its card. */
 @HiltViewModel
@@ -34,8 +43,9 @@ class BookDetailsViewModel @Inject constructor(
         "BookDetailsViewModel requires a '${Screen.ARG_BOOK_ID}' argument"
     }
 
-    val book: StateFlow<Book?> = repository.observeBook(bookId)
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), null)
+    val bookState: StateFlow<BookDetailsState> = repository.observeBook(bookId)
+        .map { it?.let { BookDetailsState.Loaded(it) } ?: BookDetailsState.NotFound }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), BookDetailsState.Loading)
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving = _isSaving.asStateFlow()
@@ -43,6 +53,7 @@ class BookDetailsViewModel @Inject constructor(
     val error = _error.asStateFlow()
     fun clearError() { _error.value = null }
     private val importedCovers = java.util.Collections.synchronizedSet(mutableSetOf<java.io.File>())
+    private val cleanupScope = CoroutineScope(SupervisorJob() + dispatchers.io)
 
     fun importCover(uri: android.net.Uri, onImported: (String) -> Unit) {
         if (_isSaving.value) return
@@ -127,7 +138,7 @@ class BookDetailsViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        viewModelScope.launch(NonCancellable + dispatchers.io) { cleanImportedCovers() }
+        cleanupScope.launch { cleanImportedCovers() }
         super.onCleared()
     }
 }

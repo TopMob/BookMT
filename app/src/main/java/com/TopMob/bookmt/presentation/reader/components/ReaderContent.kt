@@ -5,21 +5,15 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.TextLayoutResult
 import kotlinx.coroutines.flow.filterNotNull
@@ -31,8 +25,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.presentation.reader.*
 import com.TopMob.bookmt.presentation.theme.ReaderColors
@@ -40,8 +32,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import coil.compose.AsyncImage
-import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 private data class ScrollPositionState(
@@ -157,12 +147,18 @@ fun ReaderContent(
             val layouts = remember { mutableStateMapOf<Int, TextLayoutResult>() }
             var restoredPages by remember { mutableStateOf<List<ReaderPage>?>(null) }
             val ready = restoredVersion == navigationVersion && restoredPages === displayedPages
+            val startUnchanged = displayedPages.firstOrNull()?.startOffset == restoredPages?.firstOrNull()?.startOffset
+            val showSurface = ready || (restoredVersion == navigationVersion && startUnchanged)
+            val showSpinner = !ready && restoredVersion != navigationVersion
 
             // Freeze the requested offset and page list together. Both may change while
             // disk-backed text is loading or the background page index expands.
             LaunchedEffect(displayedPages, navigationVersion) {
-                restoredVersion = null
-                restoredPages = null
+                val isExpanding = restoredVersion == navigationVersion
+                if (!isExpanding) {
+                    restoredVersion = null
+                    restoredPages = null
+                }
                 val target = latestOffset
                 val snapshot = displayedPages
                 val index = ReaderPaginator.pageIndexForOffset(snapshot, target)
@@ -291,7 +287,12 @@ fun ReaderContent(
                 }
             }
             val turnScroll: (Int) -> Unit = { direction -> scrollTurns.trySend(if (direction < 0) -1 else 1); Unit }
-            val scrollLineAction: (Int) -> Unit = turnScroll
+            val scrollLineAction: (Int) -> Unit = { direction ->
+                scope.launch {
+                    val step = (height * 0.12f).coerceAtLeast(48f)
+                    list.scrollBy(if (direction < 0) -step else step)
+                }
+            }
 
             val turn: (Int) -> Unit = if (mode == ReadingMode.PAGED) turnPaged else turnScroll
             val lineScroll: ((Int) -> Unit)? = if (mode == ReadingMode.SCROLL) scrollLineAction else null
@@ -320,8 +321,8 @@ fun ReaderContent(
                         val targetFraction = (segment.startOffset - displayedPages[targetIndex].startOffset).toFloat() / displayedPages[targetIndex].length.coerceAtLeast(1)
                         val approximateLineY = visibleInfo.offset + (visibleInfo.size * targetFraction).toInt()
                         if (approximateLineY > viewportHeight * 0.72f || approximateLineY < 0) {
-                            val delta = (approximateLineY - (viewportHeight * 0.30f)).coerceAtLeast(0f)
-                            if (delta > 20f && !list.isScrollInProgress) {
+                            val delta = approximateLineY - (viewportHeight * 0.30f)
+                            if (kotlin.math.abs(delta) > 20f && !list.isScrollInProgress) {
                                 if (motion.spatial) list.animateScrollBy(delta, tween(durationMillis = 160, easing = FastOutSlowInEasing)) else list.scrollBy(delta)
                             }
                         }
@@ -342,13 +343,13 @@ fun ReaderContent(
             val tap: (Float, Float) -> Unit = { x, widthPx -> if (ready) when (ReaderTapZone.fromX(x, widthPx)) {
                 ReaderTapZone.LEFT -> turn(-1); ReaderTapZone.RIGHT -> turn(1); ReaderTapZone.CENTER -> onToggleControls()
             } }
-            if (mode == ReadingMode.PAGED) HorizontalPager(pager, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f)) { index ->
+            if (mode == ReadingMode.PAGED) HorizontalPager(pager, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f)) { index ->
                 val page = displayedPages.getOrNull(index) ?: return@HorizontalPager
                 ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap,
                     Modifier.fillMaxSize().padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp),
                     formatting, height, { link = it }, { path, alt -> image = path to alt }, pageError, spokenSegment,
                     colors.ttsHighlight, { result -> if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result })
-            } else LazyColumn(state = list, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (ready) 1f else 0f),
+            } else LazyColumn(state = list, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f),
                 contentPadding = PaddingValues(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp)) {
                 items(displayedPages.size, key = { displayedPages.getOrNull(it)?.startOffset ?: it }) { index ->
                     val page = displayedPages.getOrNull(index) ?: return@items
@@ -357,42 +358,21 @@ fun ReaderContent(
                         colors.ttsHighlight, { result -> if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result })
                 }
             }
-            if (!ready) com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))
+            if (showSpinner) com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))
         }
     }
     link?.let { target ->
-        val offset = content.targets[target]
-        val footnoteError = stringResource(R.string.reader_footnote_error)
-        val preview by produceState<String?>(null, target) {
-            try {
-                value = withContext(Dispatchers.IO) {
-                    if (offset == null) target else {
-                        val next = content.targets.values.filter { it > offset }.minOrNull() ?: content.totalLength
-                        val end = minOf(next, offset + 5000)
-                        TextAnchors.range(content, offset, end) + if (end < next) "\n…" else ""
-                    }
-                }
-            } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { value = footnoteError; latestError(e) }
-        }
-        AlertDialog(onDismissRequest = { link = null },
-            title = { Text(stringResource(if (offset == null) R.string.reader_link else R.string.reader_footnote)) },
-            text = { Text(preview ?: stringResource(R.string.book_details_loading), Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) },
-            confirmButton = { if (offset != null) TextButton(onClick = { link = null; onJump(offset) }) { Text(stringResource(R.string.reader_go_to)) } },
-            dismissButton = { TextButton(onClick = { link = null }) { Text(stringResource(R.string.action_close)) } })
+        ReaderLinkDialog(
+            content = content,
+            target = target,
+            onJump = onJump,
+            onError = latestError,
+            onDismiss = { link = null },
+        )
     }
-    image?.let { (path, alt) -> Dialog(onDismissRequest = { image = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        var scale by remember(path) { mutableFloatStateOf(1f) }
-        var translation by remember(path) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
-        val transform = rememberTransformableState { zoom, pan, _ -> scale = (scale * zoom).coerceIn(1f, 6f); translation = if (scale > 1f) translation + pan else androidx.compose.ui.geometry.Offset.Zero }
-        Surface(Modifier.fillMaxSize()) { Column {
-            TextButton(onClick = { image = null }) { Text(stringResource(R.string.action_close)) }
-            AsyncImage(File(path), alt.ifBlank { stringResource(R.string.reader_image) }, modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds().graphicsLayer {
-                scaleX = scale; scaleY = scale; translationX = translation.x; translationY = translation.y
-            }.transformable(transform))
-            if (alt.isNotBlank()) Text(alt, Modifier.padding(16.dp))
-        } }
-    } }
+    image?.let { (path, alt) ->
+        ReaderImageDialog(path = path, alt = alt, onDismiss = { image = null })
+    }
 }
 
 /** Pagination completion is observable even when the visible position does not change. */

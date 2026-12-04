@@ -1,5 +1,6 @@
 package com.TopMob.bookmt.presentation.bookshelf
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.compose.foundation.clickable
@@ -14,19 +15,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.SaveAlt
+import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.domain.model.BookmarkType
 import com.TopMob.bookmt.presentation.reader.components.EditAnnotationDialog
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,30 +49,44 @@ data class LibraryBookmark(val bookmark: Bookmark, val bookTitle: String)
 
 @HiltViewModel
 class GlobalBookmarksViewModel @Inject constructor(
-    books: BookRepository,
+    private val books: BookRepository,
     private val bookmarks: BookmarkRepository,
+    private val dispatchers: DispatcherProvider,
+    private val savedState: SavedStateHandle,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val context: android.content.Context,
 ) : ViewModel() {
     val entries = combine(books.observeBooks(), bookmarks.observeAllBookmarks()) { library, notes ->
         val titles = library.associate { it.id to it.title }
         notes.mapNotNull { note -> titles[note.bookId]?.let { LibraryBookmark(note, it) } }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(dispatchers.default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val messages = Channel<String>(Channel.BUFFERED)
     val events = messages.receiveAsFlow()
     fun delete(bookmark: Bookmark) = action { bookmarks.deleteBookmark(bookmark.id) }
     fun update(bookmark: Bookmark) = action { bookmarks.updateBookmark(bookmark) }
     private var exportSelection: List<LibraryBookmark> = emptyList()
-    fun selectForExport(entries: List<LibraryBookmark>) { exportSelection = entries.toList() }
+    fun selectForExport(entries: List<LibraryBookmark>) {
+        exportSelection = entries.toList()
+        savedState[KEY_EXPORT_IDS] = entries.map { it.bookmark.id }.toLongArray()
+    }
     fun finishExport(uri: android.net.Uri?) {
         val selected = exportSelection
+        val savedIds = savedState.get<LongArray>(KEY_EXPORT_IDS)?.toSet()
         exportSelection = emptyList()
-        if (uri != null) export(uri, selected)
+        savedState.remove<LongArray>(KEY_EXPORT_IDS)
+        if (uri != null) export(uri, selected, savedIds)
     }
-    private fun export(uri: android.net.Uri, entries: List<LibraryBookmark>) = action {
-        check(entries.isNotEmpty()) { "Choose notes to export again" }
-        withContext(Dispatchers.IO) {
+    private fun export(uri: android.net.Uri, entries: List<LibraryBookmark>, savedIds: Set<Long>?) = action {
+        val toExport = if (entries.isNotEmpty()) entries
+        else if (!savedIds.isNullOrEmpty()) withContext(dispatchers.default) {
+            val titles = books.observeBooks().first().associate { it.id to it.title }
+            bookmarks.observeAllBookmarks().first()
+                .filter { it.id in savedIds }
+                .mapNotNull { note -> titles[note.bookId]?.let { LibraryBookmark(note, it) } }
+        } else emptyList()
+        check(toExport.isNotEmpty()) { context.getString(R.string.notes_export_reselect) }
+        withContext(dispatchers.io) {
             context.contentResolver.openOutputStream(uri, "wt")?.bufferedWriter(Charsets.UTF_8)?.use { writer ->
-                for (notes in entries.groupBy { it.bookmark.bookId }.values) {
+                for (notes in toExport.groupBy { it.bookmark.bookId }.values) {
                     writer.appendLine(notes.first().bookTitle)
                     writer.appendLine("=".repeat(40))
                     notes.sortedBy { it.bookmark.position }.forEach { entry ->
@@ -78,16 +97,19 @@ class GlobalBookmarksViewModel @Inject constructor(
                         writer.appendLine()
                     }
                 }
-            } ?: error("Cannot write notes file")
+            } ?: error(context.getString(R.string.notes_export_write_error))
         }
         messages.send(context.getString(R.string.offline_notes_exported))
     }
     private fun action(block: suspend () -> Unit) = viewModelScope.launch {
         try { block() }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { messages.send(e.message ?: "Cannot update notes") }
+        catch (e: Exception) { messages.send(e.message ?: context.getString(R.string.notes_update_error)) }
     }
 
+    private companion object {
+        const val KEY_EXPORT_IDS = "export_ids"
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,9 +148,20 @@ fun GlobalBookmarksScreen(
         })
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
-            OutlinedTextField(query, { query = it }, singleLine = true,
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                label = { Text(stringResource(R.string.offline_notes_search)) })
+                label = { Text(stringResource(R.string.offline_notes_search)) },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear))
+                        }
+                    }
+                } else null,
+            )
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(typeName == null, { typeName = null }, label = { Text(stringResource(R.string.library_all)) })
                 BookmarkType.entries.forEach { type ->
@@ -147,10 +180,10 @@ fun GlobalBookmarksScreen(
                 items(visible, key = { it.bookmark.id }) { entry ->
                     Row(Modifier.fillMaxWidth().padding(12.dp)) {
                         Column(Modifier.weight(1f).clickable { onOpen(entry.bookmark) }) {
-                            Text(entry.bookTitle, style = MaterialTheme.typography.titleMedium)
-                            entry.bookmark.chapterTitle?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
-                            Text(entry.bookmark.textSnippet, maxLines = 3)
-                            entry.bookmark.note?.let { Text(it, maxLines = 3, color = MaterialTheme.colorScheme.primary) }
+                            Text(entry.bookTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            entry.bookmark.chapterTitle?.let { Text(it, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Text(entry.bookmark.textSnippet, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            entry.bookmark.note?.let { Text(it, maxLines = 3, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.primary) }
                         }
                         IconButton(onClick = { editing = entry.bookmark }) { Icon(Icons.Filled.Edit, stringResource(R.string.reader_note)) }
                         IconButton(onClick = { deleting = entry.bookmark }) { Icon(Icons.Filled.Delete, stringResource(R.string.action_delete)) }

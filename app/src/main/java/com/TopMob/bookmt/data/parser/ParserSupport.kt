@@ -4,6 +4,13 @@ import com.TopMob.bookmt.domain.model.BookContent
 import com.TopMob.bookmt.domain.model.Chapter
 import com.TopMob.bookmt.domain.model.TableOfContents
 import com.TopMob.bookmt.domain.model.TocEntry
+import org.xmlpull.v1.XmlPullParser
+
+internal fun XmlPullParser.xmlLocalName(): String =
+    name?.substringAfterLast(':').orEmpty()
+
+internal fun XmlPullParser.xmlAttr(name: String): String? =
+    (0 until attributeCount).firstOrNull { getAttributeName(it).substringAfterLast(':') == name }?.let(::getAttributeValue)
 
 /** A chapter before its absolute offset has been computed. */
 internal data class RawChapter(val title: String, val text: String, val level: Int = 0)

@@ -8,9 +8,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.TopMob.bookmt.data.importing.DocumentImport
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
 import android.os.Bundle
 import android.content.res.Configuration
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -47,6 +45,7 @@ import com.TopMob.bookmt.presentation.navigation.BookMTNavHost
 import com.TopMob.bookmt.presentation.reader.ReaderNavigationAction
 import com.TopMob.bookmt.presentation.reader.VolumeKey
 import com.TopMob.bookmt.presentation.reader.VolumeKeyController
+import com.TopMob.bookmt.presentation.reader.findActivity
 import com.TopMob.bookmt.presentation.settings.AppSettingsViewModel
 import com.TopMob.bookmt.presentation.theme.BookMTTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -64,6 +63,7 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
     @Inject lateinit var documentImport: DocumentImport
     private lateinit var motionScale: AppMotionScale
     private var importedBookId by mutableStateOf<Long?>(null)
+    private val consumedKeys = mutableSetOf<Int>()
 
     override var onVolumeKey: ((VolumeKey) -> Boolean)? = null
     override var onReaderNavigation: ((ReaderNavigationAction, KeyEvent) -> Boolean)? = null
@@ -120,6 +120,11 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         }
     }
 
+    override fun onPause() {
+        consumedKeys.clear()
+        super.onPause()
+    }
+
     override fun onDestroy() {
         if (::motionScale.isInitialized) motionScale.stop()
         super.onDestroy()
@@ -156,6 +161,7 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         val vKey = keyCode.toVolumeKey()
         if (vKey != null && onVolumeKey?.invoke(vKey) == true) {
             // Consuming the DOWN event flips the page and suppresses the system volume HUD.
+            consumedKeys += keyCode
             return true
         }
 
@@ -163,6 +169,7 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         if (handler != null) {
             val navAction = keyCode.toNavigationAction(event)
             if (navAction != null && handler(navAction, event)) {
+                consumedKeys += keyCode
                 return true
             }
         }
@@ -171,9 +178,8 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
     }
 
     override fun onKeyUp(keyCode: Int, event: KeyEvent?): Boolean {
-        // While a reader handler is active, also swallow the UP event so no volume change leaks.
-        if (onVolumeKey != null && keyCode.toVolumeKey() != null) return true
-        if (onReaderNavigation != null && keyCode.isNavigationKey()) return true
+        // Swallow UP only for keys whose DOWN event was actually handled by the reader.
+        if (consumedKeys.remove(keyCode)) return true
         return super.onKeyUp(keyCode, event)
     }
 
@@ -192,17 +198,6 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         KeyEvent.KEYCODE_DPAD_RIGHT -> ReaderNavigationAction.PAGE_NEXT
         KeyEvent.KEYCODE_DPAD_LEFT -> ReaderNavigationAction.PAGE_PREVIOUS
         else -> null
-    }
-
-    private fun Int.isNavigationKey(): Boolean = when (this) {
-        KeyEvent.KEYCODE_PAGE_DOWN,
-        KeyEvent.KEYCODE_PAGE_UP,
-        KeyEvent.KEYCODE_SPACE,
-        KeyEvent.KEYCODE_DPAD_DOWN,
-        KeyEvent.KEYCODE_DPAD_UP,
-        KeyEvent.KEYCODE_DPAD_RIGHT,
-        KeyEvent.KEYCODE_DPAD_LEFT -> true
-        else -> false
     }
 }
 
@@ -223,10 +218,4 @@ private fun ApplyLanguageChanges(
             activity.recreate()
         }
     }
-}
-
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
 }

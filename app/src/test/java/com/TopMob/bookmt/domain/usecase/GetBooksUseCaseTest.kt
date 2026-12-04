@@ -69,6 +69,21 @@ class GetBooksUseCaseTest {
         assertEquals(listOf(2L, 7L, 9L), filter(BookQuery(sortOrder = BookSortOrder.TITLE, ascending = true)).first().map { it.id })
     }
 
+    @Test fun `pdf books do not report character-based reading speed`() {
+        val pdf = Book(
+            id = 10L,
+            uri = "file:///doc.pdf",
+            title = "PDF",
+            format = com.TopMob.bookmt.domain.model.BookFormat.PDF,
+            progress = 0.5f,
+            lastReadPosition = 5,
+            totalReadingTimeMs = 120_000L,
+        )
+        org.junit.Assert.assertNull(pdf.estimatedTotalChars)
+        org.junit.Assert.assertNull(pdf.charsPerMinute)
+        org.junit.Assert.assertNull(pdf.estimatedRemainingMs)
+    }
+
     private class FakeBookRepository(private val books: List<Book>) : BookRepository {
         override fun observeBooks(): Flow<List<Book>> = flowOf(books)
         override fun observeBook(bookId: Long): Flow<Book?> = flowOf(books.find { it.id == bookId })

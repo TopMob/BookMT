@@ -42,4 +42,37 @@ class HeuristicTextAnalyzerTest {
         val segments = analyzer.analyze(text, baseOffset = base)
         assertEquals(base, segments.first().startOffset)
     }
+
+    @Test
+    fun `russian dash dialogue splits inline author narration and infers female voice`() = runTest {
+        val text = "— Привет, — сказала Анна, — как дела?"
+        val segments = analyzer.analyze(text)
+
+        assertEquals(text, segments.joinToString("") { it.text })
+        assertEquals(3, segments.size)
+        assertEquals(SpeakerRole.FEMALE_CHARACTER, segments[0].role)
+        assertEquals(SpeakerRole.NARRATOR, segments[1].role)
+        assertEquals(SpeakerRole.FEMALE_CHARACTER, segments[2].role)
+        assertEquals("Анна", segments[0].speakerName)
+    }
+
+    @Test
+    fun `russian consecutive dialogue alternates between active male and female speakers`() = runTest {
+        val text = "— Пойдём? — спросил Максим.\n— Да, пора, — ответила Анна.\n— Тогда выходим."
+        val segments = analyzer.analyze(text)
+
+        assertEquals(text, segments.joinToString("") { it.text })
+        val speechTurns = segments.filter { it.role != SpeakerRole.NARRATOR }
+        assertEquals(
+            listOf(SpeakerRole.MALE_CHARACTER, SpeakerRole.FEMALE_CHARACTER, SpeakerRole.MALE_CHARACTER),
+            speechTurns.map { it.role },
+        )
+    }
+
+    @Test
+    fun `unattributed dialogue without active scene falls back safely to unknown`() = runTest {
+        val text = "— Да."
+        val segments = analyzer.analyze(text)
+        assertEquals(listOf(SpeakerRole.UNKNOWN_CHARACTER), segments.map { it.role })
+    }
 }

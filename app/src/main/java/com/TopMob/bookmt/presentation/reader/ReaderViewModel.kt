@@ -222,7 +222,9 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun returnToPreviousPosition() {
-        navigationHistory.removeLastOrNull()?.let(::moveToOffset)
+        val target = navigationHistory.removeLastOrNull() ?: return
+        if (ttsJob?.isActive == true) onStopTts()
+        moveToOffset(target)
     }
 
     private fun moveToOffset(offset: Int, save: Boolean = true) {
@@ -359,8 +361,8 @@ class ReaderViewModel @Inject constructor(
     fun onHighlight(start: Int, end: Int, snippet: String, colorArgb: Int?) =
         addAnnotation(BookmarkType.HIGHLIGHT, start, end, snippet, colorArgb = colorArgb)
 
-    fun onAddNote(start: Int, end: Int, snippet: String, note: String) =
-        addAnnotation(BookmarkType.NOTE, start, end, snippet, note = note)
+    fun onAddNote(start: Int, end: Int, snippet: String, note: String, colorArgb: Int? = null) =
+        addAnnotation(BookmarkType.NOTE, start, end, snippet, note = note, colorArgb = colorArgb)
 
     private fun addAnnotation(
         type: BookmarkType,
@@ -412,13 +414,19 @@ class ReaderViewModel @Inject constructor(
                 } else visibleOffset
                 readAloud.prepare(DefaultVoices.forSettings(settings), bookId)
                 speechSession = readAloud.state.value.sessionId
-                readAloud.start(content, offset, settings.ttsSentencePauseMs, settings.ttsParagraphPauseMs)
+                readAloud.start(
+                    content = content,
+                    fromOffset = offset,
+                    sentencePauseMs = settings.ttsSentencePauseMs,
+                    paragraphPauseMs = settings.ttsParagraphPauseMs,
+                    multiVoice = settings.ttsMultiVoice,
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = e.message ?: "Read aloud is unavailable") }
             } finally {
-                if (speechSession == readAloud.state.value.sessionId && readAloud.state.value.status in setOf(TtsStatus.PLAYING, TtsStatus.PAUSED, TtsStatus.PREPARING)) readAloud.release()
+                if (speechSession == readAloud.state.value.sessionId && readAloud.state.value.status.isActive) readAloud.release()
             }
         }
     }
