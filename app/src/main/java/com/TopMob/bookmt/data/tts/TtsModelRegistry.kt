@@ -9,9 +9,15 @@ import com.TopMob.bookmt.domain.model.SpeakerRole
 import com.TopMob.bookmt.domain.model.VoiceAssignment
 import com.TopMob.bookmt.domain.model.VoiceProfile
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -39,12 +45,17 @@ import javax.inject.Singleton
  */
 @Singleton
 class TtsModelRegistry @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val dispatchers: DispatcherProvider,
 ) {
     private val bundledBackend = BundledPiperPairBackend()
     private val modelsRootDir = File(context.filesDir, MODELS_DIR_NAME)
     private val mutex = Mutex()
+    private val diskLock = Any()
+    private val scope = CoroutineScope(SupervisorJob() + dispatchers.io)
+
+    @Volatile
+    private var loadedFromDisk = false
 
     @Volatile
     private var importedBackendsById: Map<String, TtsModelBackend> = emptyMap()
@@ -53,13 +64,24 @@ class TtsModelRegistry @Inject constructor(
     val models: StateFlow<List<TtsModelDescriptor>> = _models.asStateFlow()
 
     init {
-        reloadFromDisk()
+        scope.launch { ensureLoadedFromDisk() }
+    }
+
+    private fun ensureLoadedFromDisk() {
+        if (loadedFromDisk) return
+        synchronized(diskLock) {
+            if (!loadedFromDisk) {
+                reloadFromDisk()
+                loadedFromDisk = true
+            }
+        }
     }
 
     fun backendFor(modelId: String): TtsModelBackend {
         if (modelId.isBlank() || modelId == bundledBackend.descriptor.id) {
             return bundledBackend
         }
+        ensureLoadedFromDisk()
         return importedBackendsById[modelId] ?: bundledBackend
     }
 
@@ -67,6 +89,7 @@ class TtsModelRegistry @Inject constructor(
         if (bundledBackend.descriptor.voices.any { it.id == voice.id }) {
             return bundledBackend
         }
+        ensureLoadedFromDisk()
         val byVoiceId = importedBackendsById.values.firstOrNull { backend ->
             backend.descriptor.voices.any { it.id == voice.id }
         }
@@ -95,12 +118,16 @@ class TtsModelRegistry @Inject constructor(
                 return@withContext false
             }
             val deleted = dir.deleteRecursively()
-            reloadFromDisk()
+            synchronized(diskLock) {
+                reloadFromDisk()
+                loadedFromDisk = true
+            }
             deleted
         }
     }
 
     suspend fun importModelArchive(uri: Uri): Result<TtsModelDescriptor> = withContext(dispatchers.io) {
+        val coroutineContext = currentCoroutineContext()
         runCatching {
             val rawName = queryDisplayName(uri) ?: "imported-model"
             val cleanStem = stripArchiveExtension(rawName)
@@ -110,30 +137,43 @@ class TtsModelRegistry @Inject constructor(
 
             try {
                 context.contentResolver.openInputStream(uri)?.use { rawInput ->
-                    extractArchiveToDir(BufferedInputStream(rawInput, IO_BUFFER_SIZE), rawName, stagingDir)
+                    extractArchiveToDir(
+                        input = BufferedInputStream(rawInput, IO_BUFFER_SIZE),
+                        fileName = rawName,
+                        destDir = stagingDir,
+                        checkCancelled = { coroutineContext.ensureActive() },
+                    )
                 } ?: error("Cannot open selected archive")
 
+                coroutineContext.ensureActive()
                 val contentRoot = unwrapSingleDirectory(stagingDir)
                 mutex.withLock {
                     modelsRootDir.mkdirs()
                     val modelId = nextAvailableId(slugBase)
                     val targetDir = File(modelsRootDir, modelId)
-                    moveDirectory(contentRoot, targetDir)
-
-                    val spec = inspectExtractedModel(
-                        modelDir = targetDir,
-                        modelId = modelId,
-                        defaultTitle = humanizeModelTitle(cleanStem),
-                    )
-                    File(targetDir, MANIFEST_FILE_NAME).writeText(spec.toJson().toString(2))
-                    reloadFromDisk()
-                    importedBackendsById[modelId]?.descriptor
-                        ?: error("Imported model failed to register")
+                    try {
+                        moveDirectory(contentRoot, targetDir)
+                        val spec = inspectExtractedModel(
+                            modelDir = targetDir,
+                            modelId = modelId,
+                            defaultTitle = humanizeModelTitle(cleanStem),
+                        )
+                        File(targetDir, MANIFEST_FILE_NAME).writeText(spec.toJson().toString(2))
+                        synchronized(diskLock) {
+                            reloadFromDisk()
+                            loadedFromDisk = true
+                        }
+                        importedBackendsById[modelId]?.descriptor
+                            ?: error("Imported model failed to register")
+                    } catch (e: Throwable) {
+                        targetDir.deleteRecursively()
+                        throw e
+                    }
                 }
             } finally {
                 if (stagingDir.exists()) stagingDir.deleteRecursively()
             }
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     private fun reloadFromDisk() {
@@ -173,7 +213,12 @@ class TtsModelRegistry @Inject constructor(
         }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/')
     }
 
-    private fun extractArchiveToDir(input: BufferedInputStream, fileName: String, destDir: File) {
+    private fun extractArchiveToDir(
+        input: BufferedInputStream,
+        fileName: String,
+        destDir: File,
+        checkCancelled: () -> Unit = {},
+    ) {
         val lower = fileName.lowercase(Locale.ROOT)
         input.mark(8)
         val header = ByteArray(6)
@@ -198,6 +243,7 @@ class TtsModelRegistry @Inject constructor(
             val buffer = ByteArray(IO_BUFFER_SIZE)
 
             while (true) {
+                checkCancelled()
                 val entry: ArchiveEntry = archive.nextEntry ?: break
                 if (!archive.canReadEntryData(entry)) continue
                 if (entry is TarArchiveEntry && (entry.isSymbolicLink || entry.isLink || !entry.isFile && !entry.isDirectory)) {
@@ -227,6 +273,7 @@ class TtsModelRegistry @Inject constructor(
                     outFile.parentFile?.mkdirs()
                     FileOutputStream(outFile).use { out ->
                         while (true) {
+                            checkCancelled()
                             val n = archive.read(buffer)
                             if (n <= 0) break
                             totalBytes += n

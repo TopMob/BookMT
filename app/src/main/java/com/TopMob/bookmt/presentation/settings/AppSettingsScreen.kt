@@ -69,6 +69,8 @@ fun AppSettingsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
+    val ttsModels by viewModel.ttsModels.collectAsStateWithLifecycle()
+    val ttsImportBusy by viewModel.ttsImportBusy.collectAsStateWithLifecycle()
     val summary by libraryModel.summary.collectAsStateWithLifecycle()
     val progress by libraryModel.progress.collectAsStateWithLifecycle()
     val libraryError by libraryModel.error.collectAsStateWithLifecycle()
@@ -83,6 +85,8 @@ fun AppSettingsScreen(
 
     val exportMessage = stringResource(R.string.backup_exported)
     val failMessage = stringResource(R.string.backup_failed)
+    val ttsDeletedMessage = stringResource(R.string.tts_model_deleted)
+    val ttsImportFailedMessage = stringResource(R.string.tts_model_import_failed)
 
     // Export: write a ZIP to a user-chosen location. Import: read one and restart to reload data.
     val exportLauncher = rememberLauncherForActivityResult(
@@ -91,6 +95,9 @@ fun AppSettingsScreen(
     val importLauncher = rememberLauncherForActivityResult(
         com.TopMob.bookmt.presentation.util.LocalOpenDocument(),
     ) { uri -> if (uri != null) restoreUri = uri.toString() }
+    val ttsImportLauncher = rememberLauncherForActivityResult(
+        com.TopMob.bookmt.presentation.util.LocalOpenDocument(),
+    ) { uri -> if (uri != null) viewModel.onImportTtsModel(uri) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -99,6 +106,20 @@ fun AppSettingsScreen(
                 BackupEvent.Imported -> restartApp(context)
                 is BackupEvent.Failed ->
                     snackbarHostState.showSnackbar(event.message ?: failMessage)
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.ttsEvents.collect { event ->
+            when (event) {
+                is TtsModelEvent.Imported -> snackbarHostState.showSnackbar(
+                    context.getString(R.string.tts_model_imported, event.displayName),
+                )
+                TtsModelEvent.Deleted -> snackbarHostState.showSnackbar(ttsDeletedMessage)
+                is TtsModelEvent.Failed -> snackbarHostState.showSnackbar(
+                    event.message ?: ttsImportFailedMessage,
+                )
             }
         }
     }
@@ -130,7 +151,17 @@ fun AppSettingsScreen(
                     SettingsPage.HOME -> SettingsHome({ pageName = it.name })
                     SettingsPage.APPEARANCE -> AppearancePreferences(state.readerSettings, viewModel::onUpdateReaderSettings)
                     SettingsPage.READING -> ReadingPreferences(state.readerSettings, viewModel::onUpdateReaderSettings)
-                    SettingsPage.SPEECH -> Column(Modifier.padding(horizontal = 20.dp)) { TtsPreferences(state.readerSettings, viewModel::onUpdateReaderSettings) }
+                    SettingsPage.SPEECH -> Column(Modifier.padding(horizontal = 20.dp)) {
+                        TtsPreferences(
+                            settings = state.readerSettings,
+                            update = viewModel::onUpdateReaderSettings,
+                            models = ttsModels,
+                            importBusy = ttsImportBusy,
+                            onSelectModel = viewModel::onSelectTtsModel,
+                            onImportModel = { ttsImportLauncher.launch(TTS_ARCHIVE_MIME_TYPES) },
+                            onDeleteModel = viewModel::onDeleteTtsModel,
+                        )
+                    }
                     SettingsPage.LANGUAGE -> Column(Modifier.selectableGroup()) {
                         AppLanguage.entries.forEach { language -> LanguageRow(language, language == state.language) { viewModel.onLanguageChange(language) } }
                     }
@@ -187,6 +218,7 @@ private fun restartApp(context: Context) {
 
 private const val DEFAULT_BACKUP_NAME = "bookmt-backup.zip"
 private val BACKUP_MIME_TYPES = arrayOf("application/zip", "application/octet-stream")
+private val TTS_ARCHIVE_MIME_TYPES = arrayOf("*/*")
 
 @Composable
 private fun LanguageRow(

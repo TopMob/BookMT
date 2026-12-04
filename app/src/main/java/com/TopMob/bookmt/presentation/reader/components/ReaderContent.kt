@@ -72,7 +72,9 @@ fun ReaderContent(
         var pages by remember(blocks) { mutableStateOf<List<ReaderPage>>(emptyList()) }
         var complete by remember(blocks) { mutableStateOf(false) }
         var failure by remember(blocks) { mutableStateOf<Throwable?>(null) }
-        val pageError: (Throwable) -> Unit = { failure = it; latestError(it) }
+        val pageError: (Throwable) -> Unit = remember(blocks) { { failure = it; latestError(it) } }
+        val onLinkClick: (String) -> Unit = remember(content) { { link = it } }
+        val onImageClick: (String, String) -> Unit = remember(content) { { path, alt -> image = path to alt } }
         fun measure(page: ReaderPage): Int {
             val rich = page.richText(layoutStyle, width, height, density.density, density.fontScale, formatting)
             val layout = measurer.measure(rich.text, layoutStyle, placeholders = rich.placeholders,
@@ -340,22 +342,46 @@ fun ReaderContent(
                     onRegisterGoToPage(null)
                 }
             }
-            val tap: (Float, Float) -> Unit = { x, widthPx -> if (ready) when (ReaderTapZone.fromX(x, widthPx)) {
-                ReaderTapZone.LEFT -> turn(-1); ReaderTapZone.RIGHT -> turn(1); ReaderTapZone.CENTER -> onToggleControls()
-            } }
-            if (mode == ReadingMode.PAGED) HorizontalPager(pager, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f)) { index ->
+            val latestTurn by rememberUpdatedState(turn)
+            val latestToggleControls by rememberUpdatedState(onToggleControls)
+            val latestReady by rememberUpdatedState(ready)
+            val tap: (Float, Float) -> Unit = remember {
+                { x, widthPx ->
+                    if (latestReady) when (ReaderTapZone.fromX(x, widthPx)) {
+                        ReaderTapZone.LEFT -> latestTurn(-1)
+                        ReaderTapZone.RIGHT -> latestTurn(1)
+                        ReaderTapZone.CENTER -> latestToggleControls()
+                    }
+                }
+            }
+            if (mode == ReadingMode.PAGED) HorizontalPager(
+                state = pager,
+                beyondViewportPageCount = 1,
+                userScrollEnabled = ready,
+                modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f),
+            ) { index ->
                 val page = displayedPages.getOrNull(index) ?: return@HorizontalPager
+                val onPageLayout: (TextLayoutResult?) -> Unit = remember(page.startOffset, layouts) {
+                    { result ->
+                        if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result
+                    }
+                }
                 ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap,
                     Modifier.fillMaxSize().padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp),
-                    formatting, height, { link = it }, { path, alt -> image = path to alt }, pageError, spokenSegment,
-                    colors.ttsHighlight, { result -> if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result })
+                    formatting, height, onLinkClick, onImageClick, pageError, spokenSegment,
+                    colors.ttsHighlight, onPageLayout)
             } else LazyColumn(state = list, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f),
                 contentPadding = PaddingValues(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp)) {
                 items(displayedPages.size, key = { displayedPages.getOrNull(it)?.startOffset ?: it }) { index ->
                     val page = displayedPages.getOrNull(index) ?: return@items
+                    val onPageLayout: (TextLayoutResult?) -> Unit = remember(page.startOffset, layouts) {
+                        { result ->
+                            if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result
+                        }
+                    }
                     ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap, Modifier.fillMaxWidth(),
-                        formatting, height, { link = it }, { path, alt -> image = path to alt }, pageError, spokenSegment,
-                        colors.ttsHighlight, { result -> if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result })
+                        formatting, height, onLinkClick, onImageClick, pageError, spokenSegment,
+                        colors.ttsHighlight, onPageLayout)
                 }
             }
             if (showSpinner) com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))

@@ -5,7 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.core.common.Resource
-import com.TopMob.bookmt.data.tts.DefaultVoices
+import com.TopMob.bookmt.data.tts.TtsModelRegistry
 import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.domain.model.BookmarkType
 import com.TopMob.bookmt.domain.model.ReaderSettings
@@ -49,6 +49,7 @@ class ReaderViewModel @Inject constructor(
     private val settingsRepository: ReaderSettingsRepository,
     private val bookRepository: BookRepository,
     private val readAloud: ReadAloudUseCase,
+    private val ttsModelRegistry: TtsModelRegistry,
     private val dispatchers: DispatcherProvider,
 ) : ViewModel() {
 
@@ -412,7 +413,7 @@ class ReaderViewModel @Inject constructor(
                 val offset = if (resumeSaved && saved != null) kotlinx.coroutines.withContext(dispatchers.io) {
                     com.TopMob.bookmt.domain.model.TextAnchors.resolve(content, saved.listeningAnchor, saved.listeningPosition).offset
                 } else visibleOffset
-                readAloud.prepare(DefaultVoices.forSettings(settings), bookId)
+                readAloud.prepare(ttsModelRegistry.voicesForSettings(settings), bookId)
                 speechSession = readAloud.state.value.sessionId
                 readAloud.start(
                     content = content,

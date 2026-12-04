@@ -65,7 +65,7 @@ class ReaderNavigationTest {
             }
             assertTrue("Need a clipped or following line", candidates.isNotEmpty())
             val target = candidates.min()
-            compose.runOnIdle { (if (step % 2 == 0) turn else volume)?.invoke(1) }
+            compose.runOnIdle { turn?.invoke(1) }
             try { compose.waitUntil(15_000) {
                 layouts().any { (node, layout) ->
                     val start = text.indexOf(layout.layoutInput.text.text)
@@ -80,6 +80,10 @@ class ReaderNavigationTest {
                 }, failure)
             }
         }
+        val beforeVolume = offset.value
+        compose.runOnIdle { volume?.invoke(1) }
+        compose.waitUntil(15_000) { offset.value > beforeVolume }
+        compose.waitForIdle()
         val beforeBack = offset.value
         compose.runOnIdle { turn?.invoke(-1) }
         compose.waitUntil(15_000) { offset.value < beforeBack }

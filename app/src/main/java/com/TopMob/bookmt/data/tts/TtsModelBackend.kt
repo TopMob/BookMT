@@ -139,6 +139,9 @@ private class MultiVoiceVitsSession(
     private val useAssets: Boolean,
     private val numThreads: Int,
 ) : TtsSynthesisSession {
+    private val lock = Any()
+    @Volatile
+    private var released = false
     private val runtimes = LinkedHashMap<Pair<String, String>, OfflineTts>(4, 0.75f, true)
 
     override fun synthesize(
@@ -147,37 +150,45 @@ private class MultiVoiceVitsSession(
         language: String,
         isCancelled: () -> Boolean,
     ): SynthesizedAudio {
-        val key = voice.modelAssetPath to voice.tokensAssetPath
-        val tts = runtimes.getOrPut(key) {
-            if (runtimes.size >= MAX_WARM_RUNTIMES) {
-                val eldestKey = runtimes.keys.first()
-                runtimes.remove(eldestKey)?.release()
-            }
-            val config = OfflineTtsConfig(
-                model = OfflineTtsModelConfig(
-                    vits = OfflineTtsVitsModelConfig(
-                        model = voice.modelAssetPath,
-                        lexicon = lexiconPath,
-                        tokens = voice.tokensAssetPath,
-                        dataDir = espeakDataDir,
+        val tts = synchronized(lock) {
+            check(!released) { "TTS session has already been released" }
+            val key = voice.modelAssetPath to voice.tokensAssetPath
+            runtimes.getOrPut(key) {
+                if (runtimes.size >= MAX_WARM_RUNTIMES) {
+                    val eldestKey = runtimes.keys.first()
+                    runtimes.remove(eldestKey)?.release()
+                }
+                val config = OfflineTtsConfig(
+                    model = OfflineTtsModelConfig(
+                        vits = OfflineTtsVitsModelConfig(
+                            model = voice.modelAssetPath,
+                            lexicon = lexiconPath,
+                            tokens = voice.tokensAssetPath,
+                            dataDir = espeakDataDir,
+                        ),
+                        numThreads = numThreads,
+                        provider = "cpu",
                     ),
-                    numThreads = numThreads,
-                    provider = "cpu",
-                ),
-            )
-            if (useAssets) OfflineTts(context.assets, config) else OfflineTts(null, config)
+                )
+                if (useAssets) OfflineTts(context.assets, config) else OfflineTts(null, config)
+            }
         }
         val audio = tts.generateWithCallback(
             text = text,
             sid = voice.speakerId,
             speed = voice.speed,
-        ) { if (isCancelled()) 0 else 1 }
+            callback = SherpaCancelCallback { released || isCancelled() },
+        )
         return SynthesizedAudio(audio.samples, audio.sampleRate)
     }
 
     override fun release() {
-        runtimes.values.forEach { runCatching { it.release() } }
-        runtimes.clear()
+        val toRelease = synchronized(lock) {
+            if (released) return
+            released = true
+            runtimes.values.toList().also { runtimes.clear() }
+        }
+        toRelease.forEach { runCatching { it.release() } }
     }
 
     private companion object {
@@ -243,7 +254,8 @@ class KokoroTtsBackend(
                     text = text,
                     sid = voice.speakerId,
                     speed = voice.speed,
-                ) { if (isCancelled()) 0 else 1 }
+                    callback = SherpaCancelCallback(isCancelled),
+                )
                 return SynthesizedAudio(audio.samples, audio.sampleRate)
             }
 
@@ -286,14 +298,15 @@ class SupertonicTtsBackend(
                 isCancelled: () -> Boolean,
             ): SynthesizedAudio {
                 val audio = tts.generateWithConfigAndCallback(
-                    text,
-                    GenerationConfig(
+                    text = text,
+                    config = GenerationConfig(
                         sid = voice.speakerId,
                         speed = voice.speed,
                         numSteps = numSteps,
                         extra = mapOf("lang" to language),
                     ),
-                ) { if (isCancelled()) 0 else 1 }
+                    callback = SherpaCancelCallback(isCancelled),
+                )
                 return SynthesizedAudio(audio.samples, audio.sampleRate)
             }
 
@@ -303,24 +316,52 @@ class SupertonicTtsBackend(
 }
 
 /**
+ * Concrete [Function1] implementation with an explicit `invoke([F)Ljava/lang/Integer;` method.
+ * Kotlin 2.x + D8 synthetic lambdas only expose `invoke(Object): Object`, which causes
+ * sherpa-onnx JNI (`GetMethodID("invoke", "([F)Ljava/lang/Integer;")`) to abort with `NoSuchMethodError`.
+ */
+internal class SherpaCancelCallback(
+    private val isCancelled: () -> Boolean,
+) : (FloatArray) -> Int {
+    override fun invoke(samples: FloatArray): Int = if (isCancelled()) 0 else 1
+}
+
+private val assetExtractLock = Any()
+
+/**
  * Extracts an asset directory (such as `espeak-ng-data`) once into [destDir] so native C++ code
  * using POSIX `fopen` can read it without duplicating large `.onnx` model weights.
+ * Extraction is serialized and staged in a sibling temp directory for crash safety.
  */
 internal fun ensureAssetDirExtracted(
     context: Context,
     assetDir: String,
     destDir: File,
     markerVersion: String,
-): File {
+): File = synchronized(assetExtractLock) {
     val marker = File(destDir, ".ready")
     if (marker.isFile && runCatching { marker.readText() }.getOrNull() == markerVersion) {
-        return destDir
+        return@synchronized destDir
     }
-    if (destDir.exists()) destDir.deleteRecursively()
-    destDir.mkdirs()
-    copyAssetTree(context, assetDir, destDir)
-    marker.writeText(markerVersion)
-    return destDir
+    val parent = destDir.parentFile ?: context.filesDir
+    parent.mkdirs()
+    val staging = File(parent, "${destDir.name}.staging")
+    if (staging.exists()) staging.deleteRecursively()
+    staging.mkdirs()
+    try {
+        copyAssetTree(context, assetDir, staging)
+        File(staging, ".ready").writeText(markerVersion)
+        if (destDir.exists()) destDir.deleteRecursively()
+        if (!staging.renameTo(destDir)) {
+            destDir.mkdirs()
+            staging.copyRecursively(destDir, overwrite = true)
+            staging.deleteRecursively()
+        }
+    } catch (e: Throwable) {
+        staging.deleteRecursively()
+        throw e
+    }
+    destDir
 }
 
 private fun copyAssetTree(context: Context, assetPath: String, destDir: File) {

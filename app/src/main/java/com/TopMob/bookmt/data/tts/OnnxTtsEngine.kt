@@ -18,12 +18,19 @@ import kotlinx.coroutines.sync.withLock
 class OnnxTtsEngine(
     private val context: Context,
     private val dispatchers: DispatcherProvider,
-    private val backend: TtsModelBackend = SupertonicTtsBackend(),
+    private val backendResolver: (VoiceProfile) -> TtsModelBackend = { BundledPiperPairBackend() },
 ) : TtsEngine {
+    constructor(
+        context: Context,
+        dispatchers: DispatcherProvider,
+        backend: TtsModelBackend,
+    ) : this(context, dispatchers, { backend })
+
     private val mutableState = MutableStateFlow(TtsPlaybackState())
     override val state = mutableState.asStateFlow()
     private val nativeMutex = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + dispatchers.default)
+    private var activeBackend: TtsModelBackend? = null
     private var session: TtsSynthesisSession? = null
     @Volatile private var runtimeGeneration = 0L
     private var assignment: VoiceAssignment? = null
@@ -55,7 +62,8 @@ class OnnxTtsEngine(
         override fun onReceive(context: Context?, intent: Intent?) { pause() }
     }
 
-    override suspend fun availableVoices() = backend.descriptor.voices
+    override suspend fun availableVoices() =
+        (activeBackend ?: backendResolver(DefaultVoices.female)).descriptor.voices
 
     override suspend fun prepare(assignment: VoiceAssignment, bookId: Long?) = withContext(dispatchers.default) {
         if (state.value.status.isActive) stop()
@@ -71,7 +79,13 @@ class OnnxTtsEngine(
                 ContextCompat.startForegroundService(context, Intent(context, TtsPlaybackService::class.java))
                 withTimeout(10_000) { TtsPlaybackService.ready.first { it } }
                 ensureRunning()
-                if (session == null) session = backend.createSession(context)
+                val nextBackend = backendResolver(assignment.narrator)
+                if (session != null && activeBackend?.descriptor?.id != nextBackend.descriptor.id) {
+                    session?.release()
+                    session = null
+                }
+                activeBackend = nextBackend
+                if (session == null) session = nextBackend.createSession(context)
                 ensureRunning()
             } catch (e: Throwable) {
                 session?.release()
@@ -269,6 +283,9 @@ class OnnxTtsEngine(
     }
     companion object {
         /** Shared with the native smoke test to exercise the exact packaged configuration. */
-        fun createBundledRuntime(context: Context): OfflineTts = SupertonicTtsBackend.createRuntime(context)
+        fun createBundledRuntime(
+            context: Context,
+            voice: VoiceProfile = DefaultVoices.female,
+        ): OfflineTts = BundledPiperPairBackend.createRuntime(context, voice)
     }
 }

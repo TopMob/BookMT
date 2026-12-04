@@ -3,6 +3,8 @@ package com.TopMob.bookmt.presentation.reader
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelStore
 import com.TopMob.bookmt.core.common.Resource
+import com.TopMob.bookmt.data.tts.DefaultVoices
+import com.TopMob.bookmt.data.tts.TtsModelRegistry
 import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.domain.repository.BookRepository
 import com.TopMob.bookmt.domain.repository.ReaderSettingsRepository
@@ -27,6 +29,7 @@ class ReaderViewModelTest {
     private val bookmarks = mockk<ManageBookmarksUseCase>()
     private val settings = mockk<ReaderSettingsRepository>()
     private val tts = mockk<ReadAloudUseCase>(relaxed = true)
+    private val ttsModelRegistry = mockk<TtsModelRegistry>(relaxed = true)
     private val content = BookContent("Book", null, listOf(Chapter(0, "Chapter", "x".repeat(5000), 0)), TableOfContents.EMPTY)
 
     @Before fun setUp() {
@@ -35,6 +38,9 @@ class ReaderViewModelTest {
         every { bookmarks.observe(1) } returns MutableStateFlow(emptyList())
         every { settings.settings } returns MutableStateFlow(ReaderSettings())
         every { tts.state } returns MutableStateFlow(TtsPlaybackState())
+        every { ttsModelRegistry.voicesForSettings(any()) } answers {
+            DefaultVoices.forSettings(firstArg())
+        }
         coEvery { repository.getBook(1) } returns Book(id = 1, uri = "file:///book.txt", title = "Book", format = BookFormat.TXT, lastReadPosition = 2345)
         coEvery { repository.loadContent(any()) } returns Resource.Success(content)
     }
@@ -44,7 +50,7 @@ class ReaderViewModelTest {
     private fun reader() = ReaderViewModel(
         SavedStateHandle(mapOf(Screen.ARG_BOOK_ID to 1L)), OpenBookUseCase(repository),
         UpdateReadingProgressUseCase(repository), bookmarks, settings, repository, tts,
-        TestDispatcherProvider(dispatcher),
+        ttsModelRegistry, TestDispatcherProvider(dispatcher),
     )
 
     @Test fun `loads saved position and requests navigation`() = runTest(dispatcher) {

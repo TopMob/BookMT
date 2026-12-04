@@ -1,25 +1,105 @@
 package com.TopMob.bookmt.presentation.settings
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.R
+import com.TopMob.bookmt.data.tts.TtsModelDescriptor
 import com.TopMob.bookmt.domain.model.ReaderSettings
+import com.TopMob.bookmt.presentation.util.formatFileSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 @Composable
-fun TtsPreferences(settings: ReaderSettings, update: ((ReaderSettings) -> ReaderSettings) -> Unit) {
+fun TtsPreferences(
+    settings: ReaderSettings,
+    update: ((ReaderSettings) -> ReaderSettings) -> Unit,
+    models: List<TtsModelDescriptor> = emptyList(),
+    importBusy: Boolean = false,
+    onSelectModel: ((String) -> Unit)? = null,
+    onImportModel: (() -> Unit)? = null,
+    onDeleteModel: ((String) -> Unit)? = null,
+) {
     var license by remember { mutableStateOf(false) }
+    var pendingDelete by remember { mutableStateOf<TtsModelDescriptor?>(null) }
+
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Text(stringResource(R.string.tts_title), style = MaterialTheme.typography.titleMedium)
     Text(stringResource(R.string.tts_description), style = MaterialTheme.typography.bodySmall)
+
+    if (models.isNotEmpty() && onSelectModel != null) {
+        Spacer(Modifier.height(12.dp))
+        Text(stringResource(R.string.tts_models_title), style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(4.dp))
+        Column(Modifier.selectableGroup()) {
+            models.forEach { model ->
+                val selected = (settings.ttsModelId.isBlank() && model.isBundled) ||
+                    settings.ttsModelId == model.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectModel(model.id) }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = selected, onClick = { onSelectModel(model.id) })
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(model.displayName, style = MaterialTheme.typography.bodyMedium)
+                        val detail = if (model.isBundled) {
+                            stringResource(R.string.tts_model_bundled)
+                        } else if (model.sizeBytes > 0L) {
+                            stringResource(R.string.tts_model_imported_meta, model.voices.size, formatFileSize(model.sizeBytes))
+                        } else {
+                            stringResource(R.string.tts_model_imported_voices, model.voices.size)
+                        }
+                        Text(
+                            detail,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!model.isBundled && onDeleteModel != null) {
+                        IconButton(enabled = !importBusy, onClick = { pendingDelete = model }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.tts_model_delete),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        if (onImportModel != null) {
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(enabled = !importBusy, onClick = onImportModel) {
+                Text(stringResource(if (importBusy) R.string.tts_model_importing else R.string.tts_model_import))
+            }
+            if (importBusy) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                stringResource(R.string.tts_model_import_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(Modifier.padding(vertical = 12.dp))
+    }
+
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(!settings.ttsMaleVoice, { update { it.copy(ttsMaleVoice = false) } },
             label = { Text(stringResource(R.string.tts_female)) })
@@ -63,6 +143,22 @@ fun TtsPreferences(settings: ReaderSettings, update: ((ReaderSettings) -> Reader
     if (license) TtsLicenseDialog(onDismiss = { license = false }) {
         update { it.copy(ttsLicenseAccepted = true) }; license = false
     }
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(stringResource(R.string.tts_model_delete_confirm_title)) },
+            text = { Text(stringResource(R.string.tts_model_delete_confirm_body, target.displayName)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    onDeleteModel?.invoke(target.id)
+                }) { Text(stringResource(R.string.tts_model_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text(stringResource(R.string.tts_cancel)) }
+            },
+        )
+    }
 }
 
 @Composable
@@ -70,7 +166,9 @@ fun TtsLicenseDialog(onDismiss: () -> Unit, onAccept: () -> Unit) {
     val context = LocalContext.current
     val text by produceState<String?>(null) {
         value = withContext(Dispatchers.IO) {
-            context.assets.open("licenses/Supertonic-3.txt").bufferedReader().use { it.readText() }
+            runCatching {
+                context.assets.open("licenses/TTS-NOTICE.txt").bufferedReader().use { it.readText() }
+            }.getOrDefault("")
         }
     }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(stringResource(R.string.tts_license)) },

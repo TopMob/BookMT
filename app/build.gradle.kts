@@ -119,6 +119,9 @@ dependencies {
     // Image loading (book covers)
     implementation(libs.coil.compose)
 
+    // Archive extraction for local offline TTS model imports (.tar.bz2/.tar.gz/.tar/.zip)
+    implementation(libs.commons.compress)
+
     // Unit testing
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
@@ -139,11 +142,21 @@ dependencies {
 
 val verifyBundledTts by tasks.registering {
     doLast {
-        val model = rootProject.file(".tts-cache/assets/tts/supertonic-3")
-        val required = listOf(".ready", "duration_predictor.int8.onnx", "text_encoder.int8.onnx",
-            "vector_estimator.int8.onnx", "vocoder.int8.onnx", "tts.json", "voice.bin", "unicode_indexer.bin")
-        check(required.all { model.resolve(it).isFile && model.resolve(it).length() > 0 } &&
-            rootProject.file(".tts-cache/sherpa-onnx-1.13.8.aar").isFile) {
+        val model = rootProject.file(".tts-cache/assets/tts/piper-ru")
+        val requiredFiles = listOf(
+            ".ready",
+            "ru_RU-irina-medium.onnx",
+            "irina-tokens.txt",
+            "ru_RU-ruslan-medium.onnx",
+            "ruslan-tokens.txt",
+        )
+        val espeakDir = model.resolve("espeak-ng-data")
+        check(
+            requiredFiles.all { model.resolve(it).isFile && model.resolve(it).length() > 0 } &&
+                espeakDir.isDirectory &&
+                (espeakDir.listFiles()?.isNotEmpty() == true) &&
+                rootProject.file(".tts-cache/sherpa-onnx-1.13.8.aar").isFile,
+        ) {
             "Bundled voices missing. Run: python tools/prepare_tts.py (development only)."
         }
     }

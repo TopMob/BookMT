@@ -1,12 +1,12 @@
 <resources>
     <string name="tts_title">Offline read aloud</string>
-    <string name="tts_description">Russian neural speech · Supertonic 3. Both voices are included. Audio is generated on your device.</string>
-    <string name="tts_female">Female · F1</string>
-    <string name="tts_male">Male · M1</string>
+    <string name="tts_description">Russian neural speech · Piper RU (Irina &amp; Ruslan). Both voices are included. Audio is generated on your device.</string>
+    <string name="tts_female">Female · Irina</string>
+    <string name="tts_male">Male · Ruslan</string>
     <string name="tts_speed">Speech speed: %.2f×</string>
     <string name="tts_settings_hint">Voice and speed apply when you stop and restart read aloud. Starts at your current reading position; continues with the screen off.</string>
     <string name="tts_license">Voice model terms</string>
-    <string name="tts_license_intro">Supertonic 3 © 2026 Supertone Inc. This is machine-generated speech. Using the bundled model is subject to the OpenRAIL-M license below, including the use restrictions in paragraph 5 and Attachment A. By accepting, you agree to these terms. Reading without speech does not require acceptance. No information is sent anywhere.</string>
+    <string name="tts_license_intro">BookMT uses local offline neural voices (Piper RU: Irina &amp; Ruslan, espeak-ng, sherpa-onnx, ONNX Runtime). This is machine-generated speech. By accepting, you acknowledge the component notices below. Reading without speech does not require acceptance. No information is sent anywhere.</string>
     <string name="tts_accept">Accept</string>
     <string name="tts_cancel">Cancel</string>
     <string name="tts_pause">Pause speech</string>
@@ -20,4 +20,17 @@
     <string name="tts_error_audio_output">Unable to open audio output.</string>
     <string name="tts_error_playback">Audio playback error (%d).</string>
     <string name="tts_error_generic">Offline speech error.</string>
+    <string name="tts_models_title">Voice model</string>
+    <string name="tts_model_bundled">Built-in · 2 voices</string>
+    <string name="tts_model_imported_meta">Local · %1$d voices · %2$s</string>
+    <string name="tts_model_imported_voices">Local · %d voices</string>
+    <string name="tts_model_import">Import local model archive</string>
+    <string name="tts_model_importing">Importing model…</string>
+    <string name="tts_model_import_hint">Supports local sherpa-onnx archives (.zip, .tar.bz2, .tar.gz, .tar) for Piper/VITS, Kokoro, or Supertonic.</string>
+    <string name="tts_model_imported">Voice model imported: %s</string>
+    <string name="tts_model_import_failed">Could not import voice model.</string>
+    <string name="tts_model_delete">Delete model</string>
+    <string name="tts_model_deleted">Voice model deleted</string>
+    <string name="tts_model_delete_confirm_title">Delete voice model?</string>
+    <string name="tts_model_delete_confirm_body">Remove \"%s\" from this device? You can import it again later.</string>
 </resources>

@@ -22,6 +22,12 @@ import com.TopMob.bookmt.R
 import com.TopMob.bookmt.presentation.theme.annotationColor
 import java.io.File
 
+private data class PreparedPage(
+    val snapshot: ReaderPage,
+    val chapter: com.TopMob.bookmt.domain.model.Chapter,
+    val rich: RichPageText,
+)
+
 @Composable
 fun ReaderPageText(page: ReaderPage, style: TextStyle, bookmarks: List<Bookmark>, matches: List<BookSearchResult>,
     onSelection: (ReaderSelection) -> Unit, onTap: (Float, Float) -> Unit, modifier: Modifier = Modifier,
@@ -31,34 +37,58 @@ fun ReaderPageText(page: ReaderPage, style: TextStyle, bookmarks: List<Bookmark>
     onPageLayout: (TextLayoutResult?) -> Unit = {}) {
     val palette = com.TopMob.bookmt.presentation.theme.LocalComfortPalette.current
     val latestError by rememberUpdatedState(onLoadError)
-    val loaded by produceState<ReaderPage?>(null, page) {
-        try { value = withContext(Dispatchers.IO) { page.materialized() } }
-        catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { latestError(e) }
-    }
     val latestPageLayout by rememberUpdatedState(onPageLayout)
+    val latestSelection by rememberUpdatedState(onSelection)
+    val latestTap by rememberUpdatedState(onTap)
+    val latestLink by rememberUpdatedState(onLink)
     DisposableEffect(page) {
         val releaseLayout = onPageLayout
         onDispose { releaseLayout(null) }
     }
-    val snapshot = loaded
-    if (snapshot == null) {
-        // A zero-height lazy item lets initial scrollToItem() consume the requested
-        // offset before its text arrives, and can compose thousands of empty pages.
-        Box(modifier.height(with(LocalDensity.current) { viewportHeightPx.toDp() }))
-        return
-    }
-    val chapter = remember(snapshot) { snapshot.chapter() }
-    var layout by remember(snapshot) { mutableStateOf<TextLayoutResult?>(null) }
-    val latestSelection by rememberUpdatedState(onSelection)
-    val latestTap by rememberUpdatedState(onTap)
-    val latestLink by rememberUpdatedState(onLink)
     BoxWithConstraints(modifier) {
         val density = LocalDensity.current
         val width = with(density) { maxWidth.roundToPx() }.coerceAtLeast(1)
-        val rich = remember(snapshot, style, width, viewportHeightPx, density.density, density.fontScale, formatting) {
-            snapshot.richText(style, width, viewportHeightPx, density.density, density.fontScale, formatting)
+        val prepared by produceState<PreparedPage?>(
+            initialValue = null,
+            page,
+            style,
+            width,
+            viewportHeightPx,
+            density.density,
+            density.fontScale,
+            formatting,
+        ) {
+            try {
+                value = withContext(Dispatchers.IO) {
+                    val snapshot = page.materialized()
+                    val chapter = snapshot.chapter()
+                    val rich = snapshot.richText(
+                        style = style,
+                        widthPx = width,
+                        heightPx = viewportHeightPx,
+                        density = density.density,
+                        fontScale = density.fontScale,
+                        formatting = formatting,
+                    )
+                    PreparedPage(snapshot, chapter, rich)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                latestError(e)
+            }
         }
+        val readyPage = prepared
+        if (readyPage == null) {
+            // A zero-height lazy item lets initial scrollToItem() consume the requested
+            // offset before its text arrives, and can compose thousands of empty pages.
+            Box(Modifier.height(with(density) { viewportHeightPx.toDp() }))
+            return@BoxWithConstraints
+        }
+        val snapshot = readyPage.snapshot
+        val chapter = readyPage.chapter
+        val rich = readyPage.rich
+        var layout by remember(snapshot) { mutableStateOf<TextLayoutResult?>(null) }
         val pageStart = page.startOffset
         val pageEnd = page.endOffset
         val visibleBookmarks = remember(bookmarks, pageStart, pageEnd) {
