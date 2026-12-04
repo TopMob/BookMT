@@ -12,7 +12,10 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
@@ -32,13 +35,16 @@ private val STRIKE_SPAN = SpanStyle(textDecoration = TextDecoration.LineThrough)
 private val CODE_SPAN = SpanStyle(fontFamily = FontFamily.Monospace)
 
 /** Builds a Compose [TextStyle] from domain [ReaderSettings] + the active reader text [color]. */
-fun ReaderSettings.toTextStyle(color: Color): TextStyle = TextStyle(
+fun ReaderSettings.toTextStyle(color: Color, preferRussianLocale: Boolean = false): TextStyle = TextStyle(
     color = color,
     fontSize = fontSizeSp.sp,
     // line-height as a multiple of font size keeps spacing proportional across font sizes.
     lineHeight = lineSpacingMultiplier.em,
     fontFamily = resolveFontFamily(),
     textAlign = textAlignment.toComposeTextAlign(),
+    hyphens = if (hyphenation) Hyphens.Auto else Hyphens.None,
+    lineBreak = if (hyphenation && textAlignment == ReaderTextAlignment.JUSTIFY) LineBreak.Paragraph else LineBreak.Simple,
+    localeList = if (hyphenation && preferRussianLocale) LocaleList("ru") else null,
 )
 
 /** Prefers a valid user-supplied font file, falling back to the built-in family if unusable. */

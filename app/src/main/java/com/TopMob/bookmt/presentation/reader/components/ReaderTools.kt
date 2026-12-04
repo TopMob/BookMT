@@ -90,8 +90,13 @@ fun ReaderToolDialogs(state: ReaderUiState, viewModel: ReaderViewModel, onGoToPa
 
 @Suppress("DEPRECATION")
 @Composable
-fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
-    onHighlight: (Int, Int, String, Int?) -> Unit, onNote: (Int, Int, String, String, Int?) -> Unit) {
+fun SelectionActionsDialog(
+    selection: ReaderSelection,
+    onDismiss: () -> Unit,
+    onHighlight: (Int, Int, String, Int?) -> Unit,
+    onNote: (Int, Int, String, String, Int?) -> Unit,
+    onReadFromHere: (Int) -> Unit = {},
+) {
     var value by remember(selection) { mutableStateOf(TextFieldValue(selection.page.text, selection.range)) }
     var note by remember { mutableStateOf("") }
     var color by remember { mutableIntStateOf(com.TopMob.bookmt.presentation.theme.HIGHLIGHT_COLORS.first()) }
@@ -104,6 +109,16 @@ fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
         title = { Text(stringResource(R.string.reader_selection)) },
         text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(stringResource(R.string.reader_selection_hint), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AssistChip(
+                    onClick = { value = value.copy(selection = expandSelectionToSentence(value.text, start, end)) },
+                    label = { Text(stringResource(R.string.reader_select_sentence)) },
+                )
+                AssistChip(
+                    onClick = { value = value.copy(selection = expandSelectionToParagraph(value.text, start, end)) },
+                    label = { Text(stringResource(R.string.reader_select_paragraph)) },
+                )
+            }
             BasicTextField(value, { value = it.copy(text = selection.page.text) }, readOnly = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
                 modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(vertical = 12.dp))
@@ -123,6 +138,10 @@ fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
             OutlinedTextField(note, { note = it }, label = { Text(stringResource(R.string.reader_note)) }, maxLines = 4)
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextButton(enabled = selected.isNotBlank(), onClick = {
+                    onReadFromHere(selection.page.startOffset + start)
+                    onDismiss()
+                }) { Text(stringResource(R.string.reader_read_from_here)) }
+                TextButton(enabled = selected.isNotBlank(), onClick = {
                     clipboard.setText(AnnotatedString(selected)); onDismiss()
                 }) { Text(stringResource(R.string.reader_copy)) }
                 TextButton(enabled = selected.isNotBlank(), onClick = {
@@ -139,6 +158,28 @@ fun SelectionActionsDialog(selection: ReaderSelection, onDismiss: () -> Unit,
             onDismiss()
         }) { Text(stringResource(if (note.isBlank()) R.string.reader_highlight else R.string.action_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } })
+}
+
+internal fun expandSelectionToSentence(text: String, start: Int, end: Int): TextRange {
+    if (text.isEmpty()) return TextRange(0)
+    var s = start.coerceIn(0, text.length)
+    while (s > 0 && text[s - 1] !in ".!?…\n") s--
+    while (s < text.length && text[s].isWhitespace()) s++
+    var e = end.coerceIn(s, text.length)
+    while (e < text.length && text[e] !in ".!?…\n") e++
+    while (e < text.length && text[e] in ".!?…\"'»)]}") e++
+    return TextRange(s, e.coerceAtLeast(s))
+}
+
+internal fun expandSelectionToParagraph(text: String, start: Int, end: Int): TextRange {
+    if (text.isEmpty()) return TextRange(0)
+    var s = start.coerceIn(0, text.length)
+    while (s > 0 && text[s - 1] != '\n') s--
+    while (s < text.length && text[s].isWhitespace() && text[s] != '\n') s++
+    var e = end.coerceIn(s, text.length)
+    while (e < text.length && text[e] != '\n') e++
+    while (e > s && text[e - 1].isWhitespace()) e--
+    return TextRange(s, e.coerceAtLeast(s))
 }
 
 @Composable

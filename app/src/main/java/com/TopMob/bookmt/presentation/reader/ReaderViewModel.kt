@@ -62,6 +62,7 @@ class ReaderViewModel @Inject constructor(
     val uiState: StateFlow<ReaderUiState> = _uiState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var sleepTimerJob: Job? = null
     private val navigationHistory = ArrayDeque<Int>()
     private var progressSaveJob: Job? = null
     private val progressWriteMutex = Mutex()
@@ -400,7 +401,7 @@ class ReaderViewModel @Inject constructor(
 
     /* -------- TTS (multi-voice read-aloud) -------- */
 
-    fun onPlayTts(resumeSaved: Boolean = false) {
+    fun onPlayTts(resumeSaved: Boolean = false, overrideOffset: Int? = null) {
         val content = _uiState.value.content ?: return
         if (!_uiState.value.settings.ttsLicenseAccepted) return
         if (ttsJob?.isActive == true) return
@@ -410,9 +411,13 @@ class ReaderViewModel @Inject constructor(
         val saved = _uiState.value.book
         ttsJob = viewModelScope.launch {
             try {
-                val offset = if (resumeSaved && saved != null) kotlinx.coroutines.withContext(dispatchers.io) {
-                    com.TopMob.bookmt.domain.model.TextAnchors.resolve(content, saved.listeningAnchor, saved.listeningPosition).offset
-                } else visibleOffset
+                val offset = when {
+                    overrideOffset != null -> overrideOffset
+                    resumeSaved && saved != null -> kotlinx.coroutines.withContext(dispatchers.io) {
+                        com.TopMob.bookmt.domain.model.TextAnchors.resolve(content, saved.listeningAnchor, saved.listeningPosition).offset
+                    }
+                    else -> visibleOffset
+                }
                 readAloud.prepare(ttsModelRegistry.voicesForSettings(settings), bookId)
                 speechSession = readAloud.state.value.sessionId
                 readAloud.start(
@@ -432,9 +437,63 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
+    fun onPlayTtsFromOffset(offset: Int) {
+        if (!_uiState.value.settings.ttsLicenseAccepted) return
+        val prevJob = ttsJob
+        if (prevJob?.isActive == true) {
+            prevJob.cancel()
+            if (speechSession == readAloud.state.value.sessionId) readAloud.stop()
+            viewModelScope.launch {
+                prevJob.join()
+                onPlayTts(overrideOffset = offset)
+            }
+        } else {
+            onPlayTts(overrideOffset = offset)
+        }
+    }
+
+    fun onSkipTtsPhrase(direction: Int) {
+        val content = _uiState.value.content ?: return
+        if (!_uiState.value.settings.ttsLicenseAccepted) return
+        val anchor = _uiState.value.tts.currentSegment?.startOffset ?: _uiState.value.currentOffset
+        val target = readAloud.adjacentPhraseOffset(content, anchor, direction) ?: return
+        val prevJob = ttsJob
+        prevJob?.cancel()
+        if (speechSession == readAloud.state.value.sessionId) readAloud.stop()
+        viewModelScope.launch {
+            prevJob?.join()
+            jumpToOffset(target)
+            onPlayTts(overrideOffset = target)
+        }
+    }
+
+    fun onSetSleepTimer(minutes: Int?) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        if (minutes == null || minutes <= 0) {
+            _uiState.update { it.copy(sleepTimerRemainingSec = null) }
+            return
+        }
+        val totalSec = minutes * 60
+        _uiState.update { it.copy(sleepTimerRemainingSec = totalSec) }
+        sleepTimerJob = viewModelScope.launch {
+            var remaining = totalSec
+            while (remaining > 0) {
+                delay(1000L)
+                remaining--
+                _uiState.update { it.copy(sleepTimerRemainingSec = remaining) }
+            }
+            _uiState.update { it.copy(sleepTimerRemainingSec = null) }
+            onPauseTts()
+        }
+    }
+
     fun onPauseTts() { if (speechSession == readAloud.state.value.sessionId) readAloud.pause() }
     fun onResumeTts() { if (speechSession == readAloud.state.value.sessionId) readAloud.resume() }
     fun onStopTts() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _uiState.update { it.copy(sleepTimerRemainingSec = null) }
         ttsJob?.cancel()
         if (speechSession == readAloud.state.value.sessionId) readAloud.stop()
     }

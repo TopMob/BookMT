@@ -1,15 +1,22 @@
 package com.TopMob.bookmt.presentation.reader.components
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -20,10 +27,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntSize
@@ -48,6 +58,8 @@ internal fun ReaderLinkDialog(
     onDismiss: () -> Unit,
 ) {
     val offset = content.targets[target]
+        ?: content.targets[target.removePrefix("#")]
+        ?: content.targets["#$target"]
     val footnoteError = stringResource(R.string.reader_footnote_error)
     val preview by produceState<String?>(null, target) {
         try {
@@ -57,7 +69,7 @@ internal fun ReaderLinkDialog(
                 } else {
                     val next = content.targets.values.filter { it > offset }.minOrNull() ?: content.totalLength
                     val end = minOf(next, offset + 5000)
-                    TextAnchors.range(content, offset, end) + if (end < next) "\n…" else ""
+                    TextAnchors.range(content, offset, end).trim() + if (end < next) "\n…" else ""
                 }
             }
         } catch (e: CancellationException) {
@@ -110,26 +122,45 @@ internal fun ReaderImageDialog(
                 translation = Offset.Zero
             }
         }
-        Surface(Modifier.fillMaxSize()) {
-            Column {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
-                AsyncImage(
-                    File(path),
-                    alt.ifBlank { stringResource(R.string.reader_image) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .clipToBounds()
-                        .onSizeChanged { containerSize = it }
-                        .graphicsLayer {
-                            scaleX = scale
-                            scaleY = scale
-                            translationX = translation.x
-                            translationY = translation.y
-                        }
-                        .transformable(transform),
-                )
-                if (alt.isNotBlank()) Text(alt, Modifier.padding(16.dp))
+        Surface(Modifier.fillMaxSize(), color = Color.Black.copy(alpha = 0.95f), contentColor = Color.White) {
+            Box(Modifier.fillMaxSize()) {
+                Column(Modifier.fillMaxSize()) {
+                    AsyncImage(
+                        File(path),
+                        alt.ifBlank { stringResource(R.string.reader_image) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .clipToBounds()
+                            .onSizeChanged { containerSize = it }
+                            .pointerInput(path) {
+                                detectTapGestures(
+                                    onDoubleTap = {
+                                        if (scale > 1.2f) {
+                                            scale = 1f
+                                            translation = Offset.Zero
+                                        } else {
+                                            scale = 2.5f
+                                        }
+                                    },
+                                )
+                            }
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                translationX = translation.x
+                                translationY = translation.y
+                            }
+                            .transformable(transform),
+                    )
+                    if (alt.isNotBlank()) Text(alt, color = Color.White.copy(alpha = 0.87f), modifier = Modifier.padding(16.dp))
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_close), tint = Color.White)
+                }
             }
         }
     }

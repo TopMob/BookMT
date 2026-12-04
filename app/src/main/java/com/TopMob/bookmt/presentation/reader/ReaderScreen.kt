@@ -28,6 +28,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -55,6 +57,7 @@ import com.TopMob.bookmt.domain.model.withReaderTheme
 import com.TopMob.bookmt.domain.tts.TtsStatus
 import com.TopMob.bookmt.presentation.reader.components.NotesBookmarksPanel
 import com.TopMob.bookmt.presentation.reader.components.ReaderBottomBar
+import com.TopMob.bookmt.presentation.reader.components.TtsSleepTimerButton
 import com.TopMob.bookmt.presentation.reader.components.ReaderSideDrawer
 import com.TopMob.bookmt.presentation.reader.components.ReaderTopBar
 import com.TopMob.bookmt.presentation.reader.components.ReaderContent
@@ -114,22 +117,33 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
     var startAfterLicense by remember { mutableStateOf(false) }
     var requestedNotification by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     var resumeSavedSpeech by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var pendingTtsOffset by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Int?>(null) }
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
-    ) { viewModel.onPlayTts(resumeSavedSpeech) }
-    fun startSpeech(resumeSaved: Boolean = false) {
+    ) {
+        val offset = pendingTtsOffset
+        pendingTtsOffset = null
+        if (offset != null) viewModel.onPlayTtsFromOffset(offset)
+        else viewModel.onPlayTts(resumeSavedSpeech)
+    }
+    fun startSpeech(resumeSaved: Boolean = false, overrideOffset: Int? = null) {
         resumeSavedSpeech = resumeSaved
+        pendingTtsOffset = overrideOffset
         if (android.os.Build.VERSION.SDK_INT >= 33 && !requestedNotification &&
             androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS)
             != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestedNotification = true
             notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        } else viewModel.onPlayTts(resumeSaved)
+        } else {
+            pendingTtsOffset = null
+            if (overrideOffset != null) viewModel.onPlayTtsFromOffset(overrideOffset)
+            else viewModel.onPlayTts(resumeSaved)
+        }
     }
     LaunchedEffect(state.settings.ttsLicenseAccepted, startAfterLicense) {
         if (state.settings.ttsLicenseAccepted && startAfterLicense) {
             startAfterLicense = false
-            startSpeech(resumeSavedSpeech)
+            startSpeech(resumeSavedSpeech, pendingTtsOffset)
         }
     }
     if (showTtsLicense) com.TopMob.bookmt.presentation.settings.TtsLicenseDialog(
@@ -306,6 +320,10 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                     }
                 },
                 onStopTts = viewModel::onStopTts,
+                onPrevPhrase = { viewModel.onSkipTtsPhrase(-1) },
+                onNextPhrase = { viewModel.onSkipTtsPhrase(1) },
+                sleepTimerRemainingSec = state.sleepTimerRemainingSec,
+                onSetSleepTimer = viewModel::onSetSleepTimer,
                 paginationReady = state.paginationReady,
                 onResumeSavedTts = if ((state.book?.listeningPosition ?: 0) > 0 && state.book?.listeningPosition != state.currentOffset &&
                     !state.tts.status.isActive) {
@@ -329,9 +347,9 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                 border = androidx.compose.foundation.BorderStroke(1.dp, colors.secondaryText.copy(alpha = 0.25f))
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     val activeVoice = state.tts.activeVoiceId
                     if (activeVoice != null) {
@@ -339,7 +357,17 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                             text = com.TopMob.bookmt.data.tts.DefaultVoices.name(activeVoice, context),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.text,
-                            modifier = Modifier.padding(end = 4.dp)
+                            modifier = Modifier.padding(start = 4.dp, end = 2.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.onSkipTtsPhrase(-1) },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipPrevious,
+                            contentDescription = stringResource(R.string.tts_prev_phrase),
+                            tint = colors.text
                         )
                     }
                     IconButton(
@@ -350,7 +378,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                                 viewModel.onResumeTts()
                             }
                         },
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = if (state.tts.status == TtsStatus.PAUSED) Icons.Filled.PlayArrow else Icons.Filled.Pause,
@@ -359,8 +387,23 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                         )
                     }
                     IconButton(
+                        onClick = { viewModel.onSkipTtsPhrase(1) },
+                        modifier = Modifier.size(44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SkipNext,
+                            contentDescription = stringResource(R.string.tts_next_phrase),
+                            tint = colors.text
+                        )
+                    }
+                    TtsSleepTimerButton(
+                        remainingSec = state.sleepTimerRemainingSec,
+                        onSelectMinutes = viewModel::onSetSleepTimer,
+                        tint = colors.text,
+                    )
+                    IconButton(
                         onClick = viewModel::onStopTts,
-                        modifier = Modifier.size(48.dp)
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Stop,
@@ -377,7 +420,21 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         ReaderToolDialogs(state, viewModel) { goToPage?.invoke(it) }
-        selection?.let { SelectionActionsDialog(it, { selection = null }, viewModel::onHighlight, viewModel::onAddNote) }
+        selection?.let {
+            SelectionActionsDialog(
+                selection = it,
+                onDismiss = { selection = null },
+                onHighlight = viewModel::onHighlight,
+                onNote = viewModel::onAddNote,
+                onReadFromHere = { offset ->
+                    if (state.settings.ttsLicenseAccepted) startSpeech(overrideOffset = offset)
+                    else {
+                        pendingTtsOffset = offset
+                        showTtsLicense = true
+                    }
+                },
+            )
+        }
         editing?.let { EditAnnotationDialog(it, viewModel::onUpdateBookmark) { editing = null } }
 
         // Notes & Bookmarks side drawer
@@ -451,14 +508,20 @@ private fun ReaderSurface(
 ) {
     val content = state.content
     val s = state.settings
+    val preferRussianLocale = remember(state.book?.title, state.book?.author, content?.title) {
+        val sample = listOfNotNull(state.book?.title, state.book?.author, content?.title).joinToString(" ")
+        sample.any { it in '\u0400'..'\u04FF' } || java.util.Locale.getDefault().language == "ru"
+    }
     val textStyle = remember(
         s.fontSizeSp,
         s.lineSpacingMultiplier,
         s.fontFamily,
         s.customFontPath,
         s.textAlignment,
+        s.hyphenation,
+        preferRussianLocale,
         colors.text,
-    ) { s.toTextStyle(colors.text) }
+    ) { s.toTextStyle(colors.text, preferRussianLocale) }
     when {
         state.isLoading -> Box(Modifier.fillMaxSize()) {
             com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))

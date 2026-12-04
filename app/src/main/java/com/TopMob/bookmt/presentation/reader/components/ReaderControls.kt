@@ -2,6 +2,7 @@ package com.TopMob.bookmt.presentation.reader.components
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -15,6 +16,7 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -139,6 +141,10 @@ fun ReaderBottomBar(
     onAddBookmark: () -> Unit,
     onPlayPauseTts: () -> Unit,
     onStopTts: () -> Unit,
+    onPrevPhrase: () -> Unit = {},
+    onNextPhrase: () -> Unit = {},
+    sleepTimerRemainingSec: Int? = null,
+    onSetSleepTimer: (Int?) -> Unit = {},
     paginationReady: Boolean = true,
     onResumeSavedTts: (() -> Unit)? = null,
 ) {
@@ -213,13 +219,22 @@ fun ReaderBottomBar(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        val ttsActive = ttsStatus == TtsStatus.PLAYING || ttsStatus == TtsStatus.PAUSED || ttsStatus == TtsStatus.PREPARING
                         if (activeVoiceId != null && ttsStatus == TtsStatus.PLAYING) {
                             Text(
                                 text = com.TopMob.bookmt.data.tts.DefaultVoices.name(activeVoiceId, androidx.compose.ui.platform.LocalContext.current),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(end = 8.dp),
+                                modifier = Modifier.padding(end = 4.dp),
                             )
+                        }
+                        if (ttsActive) {
+                            IconButton(onClick = onPrevPhrase) {
+                                Icon(
+                                    Icons.Filled.SkipPrevious,
+                                    contentDescription = stringResource(R.string.tts_prev_phrase),
+                                )
+                            }
                         }
                         IconButton(onClick = onPlayPauseTts) {
                             if (ttsStatus == TtsStatus.PLAYING || ttsStatus == TtsStatus.PREPARING) {
@@ -237,7 +252,17 @@ fun ReaderBottomBar(
                         if (ttsStatus == TtsStatus.PREPARING) {
                             com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(compact = true)
                         }
-                        if (ttsStatus == TtsStatus.PLAYING || ttsStatus == TtsStatus.PAUSED || ttsStatus == TtsStatus.PREPARING) {
+                        if (ttsActive) {
+                            IconButton(onClick = onNextPhrase) {
+                                Icon(
+                                    Icons.Filled.SkipNext,
+                                    contentDescription = stringResource(R.string.tts_next_phrase),
+                                )
+                            }
+                            TtsSleepTimerButton(
+                                remainingSec = sleepTimerRemainingSec,
+                                onSelectMinutes = onSetSleepTimer,
+                            )
                             IconButton(onClick = onStopTts) {
                                 Icon(
                                     Icons.Filled.Stop,
@@ -247,6 +272,45 @@ fun ReaderBottomBar(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun TtsSleepTimerButton(
+    remainingSec: Int?,
+    onSelectMinutes: (Int?) -> Unit,
+    tint: androidx.compose.ui.graphics.Color? = null,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val presets = remember { listOf(15, 30, 45, 60) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            if (remainingSec != null && remainingSec > 0) {
+                Text(
+                    text = stringResource(R.string.tts_sleep_remaining, remainingSec / 60, remainingSec % 60),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Bedtime,
+                    contentDescription = stringResource(R.string.tts_sleep_timer),
+                    tint = tint ?: androidx.compose.material3.LocalContentColor.current,
+                )
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.tts_sleep_off)) },
+                onClick = { expanded = false; onSelectMinutes(null) },
+            )
+            presets.forEach { mins ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.tts_sleep_minutes, mins)) },
+                    onClick = { expanded = false; onSelectMinutes(mins) },
+                )
             }
         }
     }

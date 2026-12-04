@@ -68,6 +68,7 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text(stringResource(R.string.settings_screen_controls), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
         PreferenceToggle(stringResource(R.string.reader_book_formatting), settings.bookFormatting) { value -> update { it.copy(bookFormatting = value) } }
+        PreferenceToggle(stringResource(R.string.reader_hyphenation), settings.hyphenation) { value -> update { it.copy(hyphenation = value) } }
         PreferenceToggle(stringResource(R.string.reader_fullscreen), settings.fullScreen) { v -> update { it.copy(fullScreen = v) } }
         PreferenceToggle(stringResource(R.string.reader_volume_keys), settings.volumeKeysEnabled) { v -> update { it.copy(volumeKeysEnabled = v) } }
         PreferenceToggle(stringResource(R.string.reader_keep_awake), settings.keepScreenOn) { v -> update { it.copy(keepScreenOn = v) } }

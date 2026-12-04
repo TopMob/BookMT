@@ -26,6 +26,7 @@ data class ReaderUiState(
     val showControls: Boolean = false,
     val overlay: ReaderOverlay = ReaderOverlay.NONE,
     val tts: TtsPlaybackState = TtsPlaybackState(),
+    val sleepTimerRemainingSec: Int? = null,
     val errorMessage: String? = null,
     val searchQuery: String = "",
     val searchResults: List<BookSearchResult> = emptyList(),
