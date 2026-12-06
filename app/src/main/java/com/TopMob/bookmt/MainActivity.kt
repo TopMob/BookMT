@@ -78,10 +78,11 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         val launchAppearance = AppearanceLaunchCache.read(this)
         val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         setTheme(when (launchAppearance.appTheme.resolve(systemDark)) {
-            ReaderTheme.DAY, ReaderTheme.CUSTOM -> R.style.Theme_BookMT_Day
+            ReaderTheme.DAY -> R.style.Theme_BookMT_Day
             ReaderTheme.SEPIA -> R.style.Theme_BookMT_Sepia
             ReaderTheme.NIGHT -> R.style.Theme_BookMT_Night
             ReaderTheme.AMOLED_BLACK -> R.style.Theme_BookMT_Black
+            ReaderTheme.CUSTOM -> if (launchAppearance.customColors.isDark()) R.style.Theme_BookMT_Night else R.style.Theme_BookMT_Day
         })
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -101,14 +102,16 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
                 settingsState.readerSettings.resolvedTheme(darkSystem) else appTheme
             SideEffect {
                 motionScale.mode = appearance.motion
-                val dark = activeTheme == ReaderTheme.NIGHT || activeTheme == ReaderTheme.AMOLED_BLACK
+                val dark = activeTheme == ReaderTheme.NIGHT ||
+                    activeTheme == ReaderTheme.AMOLED_BLACK ||
+                    (activeTheme == ReaderTheme.CUSTOM && appearance.customColors.isDark())
                 WindowCompat.getInsetsController(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark
                     isAppearanceLightNavigationBars = !dark
                 }
             }
             CompositionLocalProvider(LocalComfortMotion provides ComfortMotion(appearance.motion, motionScale.systemScale > 0f)) {
-                BookMTTheme(activeTheme) {
+                BookMTTheme(activeTheme, appearance.customColors) {
                     ApplyLanguageChanges()
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                         // Never publish a default-themed navigation graph before persisted preferences arrive.

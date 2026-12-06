@@ -60,6 +60,7 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            excludes += "/META-INF/DEPENDENCIES"
         }
     }
 }
@@ -122,6 +123,9 @@ dependencies {
 
     // Archive extraction for local offline TTS model imports (.tar.bz2/.tar.gz/.tar/.zip)
     implementation(libs.commons.compress)
+
+    // Offline PDF metadata, outline, text extraction, and password decryption
+    implementation(libs.pdfbox.android)
 
     // Unit testing
     testImplementation(libs.junit)

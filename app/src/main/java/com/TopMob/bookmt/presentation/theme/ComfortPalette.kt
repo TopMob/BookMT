@@ -2,6 +2,8 @@ package com.TopMob.bookmt.presentation.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.TopMob.bookmt.domain.model.CustomThemeColors
 import com.TopMob.bookmt.domain.model.ReaderTheme
 
 /** Exact opaque colors from docs/ux/theme-tokens.json. No runtime files/network required. */
@@ -202,10 +204,46 @@ object ComfortPalettes {
         scrimAlpha = 0.56f,
     )
 
-    fun forTheme(theme: ReaderTheme): ComfortPalette = when (theme) {
-        ReaderTheme.DAY, ReaderTheme.CUSTOM -> Day
+    fun fromCustom(custom: CustomThemeColors): ComfortPalette {
+        val c = custom.sanitized()
+        val isDark = c.isDark()
+        val base = if (isDark) Night else Day
+        val bg = Color(c.backgroundArgb)
+        val fg = Color(c.textArgb)
+        val acc = Color(c.accentArgb)
+        val whiteContrast = CustomThemeColors.contrastRatio(c.accentArgb, 0xFFFFFFFF.toInt())
+        val darkContrast = CustomThemeColors.contrastRatio(c.accentArgb, 0xFF111111.toInt())
+        val onAcc = if (whiteContrast >= darkContrast) Color.White else Color(0xFF111111)
+        return base.copy(
+            background = bg,
+            readerBackground = bg,
+            surface = if (isDark) lerp(bg, Color.White, 0.05f) else lerp(bg, Color.White, 0.40f),
+            surfaceRaised = if (isDark) lerp(bg, Color.White, 0.10f) else lerp(bg, Color.White, 0.65f),
+            surfaceInset = lerp(bg, fg, if (isDark) 0.08f else 0.07f),
+            text = fg,
+            readerText = fg,
+            secondaryText = lerp(fg, bg, 0.30f),
+            accent = acc,
+            onAccent = onAcc,
+            accentContainer = lerp(bg, acc, if (isDark) 0.28f else 0.18f),
+            onAccentContainer = fg,
+            border = lerp(bg, fg, 0.42f),
+            divider = lerp(bg, fg, 0.18f),
+            selection = lerp(bg, acc, 0.24f),
+            tts = lerp(bg, acc, 0.28f),
+            disabledText = lerp(fg, bg, 0.55f),
+            disabledSurface = lerp(bg, fg, 0.06f),
+            inverseSurface = fg,
+            inverseText = bg,
+            inverseAccent = lerp(bg, acc, 0.55f),
+        )
+    }
+
+    fun forTheme(theme: ReaderTheme, custom: CustomThemeColors? = null): ComfortPalette = when (theme) {
+        ReaderTheme.DAY -> Day
         ReaderTheme.SEPIA -> Sepia
         ReaderTheme.NIGHT -> Night
         ReaderTheme.AMOLED_BLACK -> Black
+        ReaderTheme.CUSTOM -> custom?.let(::fromCustom) ?: Day
     }
 }

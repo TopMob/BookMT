@@ -12,5 +12,6 @@ class BookMTApplication : Application() {
     override fun onCreate() {
         com.TopMob.bookmt.data.backup.BackupManager.applyPendingRestore(this)
         super.onCreate()
+        com.tom_roush.pdfbox.android.PDFBoxResourceLoader.init(applicationContext)
     }
 }

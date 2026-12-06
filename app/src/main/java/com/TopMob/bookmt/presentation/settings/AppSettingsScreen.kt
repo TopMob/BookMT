@@ -28,6 +28,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -72,11 +73,15 @@ fun AppSettingsScreen(
     val backupBusy by viewModel.backupBusy.collectAsStateWithLifecycle()
     val ttsModels by viewModel.ttsModels.collectAsStateWithLifecycle()
     val ttsImportBusy by viewModel.ttsImportBusy.collectAsStateWithLifecycle()
+    val ttsPreviewVoiceId by viewModel.ttsPreviewVoiceId.collectAsStateWithLifecycle()
+    val pendingRestore by viewModel.pendingRestore.collectAsStateWithLifecycle()
     val summary by libraryModel.summary.collectAsStateWithLifecycle()
     val progress by libraryModel.progress.collectAsStateWithLifecycle()
+    val storage by libraryModel.storage.collectAsStateWithLifecycle()
+    val clearingCache by libraryModel.clearingCache.collectAsStateWithLifecycle()
+    val folderScanning by libraryModel.folderScanning.collectAsStateWithLifecycle()
     val libraryError by libraryModel.error.collectAsStateWithLifecycle()
     var pageName by rememberSaveable { mutableStateOf(SettingsPage.HOME.name) }
-    var restoreUri by rememberSaveable { mutableStateOf<String?>(null) }
     var license by rememberSaveable { mutableStateOf(false) }
     val page = SettingsPage.entries.firstOrNull { it.name == pageName } ?: SettingsPage.HOME
     val holder = rememberSaveableStateHolder()
@@ -96,10 +101,13 @@ fun AppSettingsScreen(
     ) { uri -> if (uri != null) viewModel.onExportBackup(uri) }
     val importLauncher = rememberLauncherForActivityResult(
         com.TopMob.bookmt.presentation.util.LocalOpenDocument(),
-    ) { uri -> if (uri != null) restoreUri = uri.toString() }
+    ) { uri -> if (uri != null) viewModel.onSelectBackupForRestore(uri) }
     val ttsImportLauncher = rememberLauncherForActivityResult(
         com.TopMob.bookmt.presentation.util.LocalOpenDocument(),
     ) { uri -> if (uri != null) viewModel.onImportTtsModel(uri) }
+    val folderScanLauncher = rememberLauncherForActivityResult(
+        com.TopMob.bookmt.presentation.util.LocalOpenDocumentTree(),
+    ) { uri -> if (uri != null) libraryModel.scanFolder(uri) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
@@ -129,12 +137,81 @@ fun AppSettingsScreen(
     LaunchedEffect(libraryError) {
         libraryError?.let { snackbarHostState.showSnackbar(it); libraryModel.dismissError() }
     }
-    if (restoreUri != null) androidx.compose.material3.AlertDialog(
-        onDismissRequest = { restoreUri = null }, title = { Text(stringResource(R.string.settings_restore_confirm)) },
-        text = { Text(stringResource(R.string.settings_restore_explanation)) },
-        confirmButton = { TextButton(onClick = { val uri = restoreUri; restoreUri = null
-            uri?.let { viewModel.onImportBackup(android.net.Uri.parse(it)) } }) { Text(stringResource(R.string.settings_restore_action)) } },
-        dismissButton = { TextButton(onClick = { restoreUri = null }) { Text(stringResource(R.string.action_cancel)) } })
+    LaunchedEffect(page) {
+        if (page == SettingsPage.FILES) libraryModel.refreshStorage()
+    }
+    LaunchedEffect(Unit) {
+        libraryModel.cacheClearedEvents.collect { freed ->
+            snackbarHostState.showSnackbar(
+                resources.getString(R.string.storage_cache_cleared, formatFileSize(freed)),
+            )
+        }
+    }
+    LaunchedEffect(Unit) {
+        libraryModel.folderScanEvents.collect { event ->
+            val msg = when (event) {
+                is FolderScanEvent.Completed -> resources.getString(
+                    R.string.folder_scan_done,
+                    event.imported,
+                    event.alreadyInLibrary,
+                )
+                FolderScanEvent.Empty -> resources.getString(R.string.folder_scan_empty)
+                FolderScanEvent.Cancelled -> resources.getString(R.string.folder_scan_cancelled)
+            }
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+    pendingRestore?.let { pending ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = viewModel::onDismissRestorePreview,
+            title = { Text(stringResource(R.string.settings_restore_confirm)) },
+            text = {
+                if (pending.loading || pending.preview == null) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(stringResource(R.string.backup_preview_loading))
+                        com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator()
+                    }
+                } else {
+                    val p = pending.preview
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (p.hasDatabase) {
+                            Text(stringResource(R.string.backup_preview_books, p.bookCount))
+                            Text(stringResource(R.string.backup_preview_bookmarks, p.bookmarkCount))
+                        }
+                        if (p.packagedBooks > 0) {
+                            Text(stringResource(R.string.backup_preview_packaged_books, p.packagedBooks))
+                        }
+                        if (p.packagedCovers > 0 || p.packagedFonts > 0) {
+                            Text(stringResource(R.string.backup_preview_covers_fonts, p.packagedCovers, p.packagedFonts))
+                        }
+                        if (p.hasSettings) {
+                            Text(stringResource(R.string.backup_preview_settings_included))
+                        }
+                        Text(
+                            stringResource(R.string.backup_preview_size, formatFileSize(p.totalUnpackedBytes)),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Text(
+                            stringResource(R.string.settings_restore_explanation),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !pending.loading && pending.preview != null,
+                    onClick = viewModel::onConfirmRestore,
+                ) { Text(stringResource(R.string.settings_restore_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::onDismissRestorePreview) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
     if (license) TtsLicenseDialog({ license = false }) {
         viewModel.onUpdateReaderSettings { it.copy(ttsLicenseAccepted = true) }
         license = false
@@ -154,6 +231,9 @@ fun AppSettingsScreen(
                     SettingsPage.APPEARANCE -> AppearancePreferences(state.readerSettings, viewModel::onUpdateReaderSettings)
                     SettingsPage.READING -> ReadingPreferences(state.readerSettings, viewModel::onUpdateReaderSettings)
                     SettingsPage.SPEECH -> Column(Modifier.padding(horizontal = 20.dp)) {
+                        DisposableEffect(Unit) {
+                            onDispose { viewModel.onStopVoicePreview(releaseEngine = true) }
+                        }
                         TtsPreferences(
                             settings = state.readerSettings,
                             update = viewModel::onUpdateReaderSettings,
@@ -162,6 +242,8 @@ fun AppSettingsScreen(
                             onSelectModel = viewModel::onSelectTtsModel,
                             onImportModel = { ttsImportLauncher.launch(TTS_ARCHIVE_MIME_TYPES) },
                             onDeleteModel = viewModel::onDeleteTtsModel,
+                            previewVoiceId = ttsPreviewVoiceId,
+                            onPreviewVoice = viewModel::onPreviewVoice,
                         )
                     }
                     SettingsPage.LANGUAGE -> Column(Modifier.selectableGroup()) {
@@ -177,10 +259,57 @@ fun AppSettingsScreen(
                         }
                         HorizontalDivider(Modifier.padding(vertical = 16.dp))
                         SettingsNavigationRow(stringResource(R.string.offline_prepare_library), stringResource(R.string.offline_prepare_hint),
-                            Icons.Filled.Folder, enabled = summary?.count?.let { it > 0 } == true && progress == null,
+                            Icons.Filled.Folder, enabled = summary?.count?.let { it > 0 } == true && progress == null && !folderScanning,
                             onClick = libraryModel::prepareOffline)
-                        progress?.let { Text(stringResource(R.string.library_import_progress, it.completed, it.total), Modifier.padding(horizontal = 20.dp)) }
+                        SettingsNavigationRow(
+                            stringResource(R.string.folder_scan_title),
+                            stringResource(R.string.folder_scan_hint),
+                            Icons.Filled.CreateNewFolder,
+                            enabled = progress == null && !folderScanning,
+                            onClick = { folderScanLauncher.launch(null) },
+                        )
+                        if (folderScanning) {
+                            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val scanText = if ((progress?.total ?: 0) == 0) {
+                                    stringResource(R.string.folder_scan_searching)
+                                } else {
+                                    val p = progress!!
+                                    stringResource(R.string.library_import_progress, p.completed, p.total)
+                                }
+                                Text(scanText, style = MaterialTheme.typography.bodySmall)
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                TextButton(onClick = libraryModel::cancelFolderScan) {
+                                    Text(stringResource(R.string.action_cancel))
+                                }
+                            }
+                        } else {
+                            progress?.let { Text(stringResource(R.string.library_import_progress, it.completed, it.total), Modifier.padding(horizontal = 20.dp)) }
+                        }
                         SettingsNavigationRow(stringResource(R.string.library_statistics), "", Icons.Filled.BarChart, { pageName = SettingsPage.STATISTICS.name })
+                        HorizontalDivider(Modifier.padding(vertical = 16.dp))
+                        Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.storage_section_title), style = MaterialTheme.typography.titleMedium)
+                            val breakdown = storage
+                            if (breakdown == null) {
+                                com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator()
+                            } else {
+                                Text(stringResource(R.string.storage_books, formatFileSize(breakdown.booksBytes)))
+                                Text(stringResource(R.string.storage_covers_fonts, formatFileSize(breakdown.coversAndFontsBytes)))
+                                Text(stringResource(R.string.storage_tts_models, formatFileSize(breakdown.ttsModelsBytes)))
+                                Text(stringResource(R.string.storage_reading_cache, formatFileSize(breakdown.readingCacheBytes)))
+                            }
+                            OutlinedButton(
+                                enabled = !clearingCache && (breakdown?.readingCacheBytes ?: 0L) > 0L,
+                                onClick = libraryModel::clearReadingCache,
+                            ) {
+                                Text(stringResource(R.string.storage_clear_cache))
+                            }
+                            Text(
+                                stringResource(R.string.storage_clear_cache_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     SettingsPage.STATISTICS -> LibraryStatistics(summary)
                     SettingsPage.ABOUT -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {

@@ -8,11 +8,31 @@ import com.TopMob.bookmt.data.local.BookMTDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.InputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import android.database.sqlite.SQLiteDatabase
 import javax.inject.Inject
+
+data class BackupPreview(
+    val hasDatabase: Boolean,
+    val databaseVersion: Int?,
+    val bookCount: Int,
+    val bookmarkCount: Int,
+    val packagedBooks: Int,
+    val packagedCovers: Int,
+    val packagedFonts: Int,
+    val hasSettings: Boolean,
+    val totalUnpackedBytes: Long,
+)
+
+internal data class DbInspectionStats(
+    val version: Int,
+    val bookCount: Int,
+    val bookmarkCount: Int,
+    val referencedAssets: Set<String>,
+)
 
 /**
  * Exports and restores the user's library (Room database) and preferences (DataStore files) as a
@@ -117,10 +137,9 @@ class BackupManager @Inject constructor(
                 SQLiteDatabase.openDatabase(stagedDb.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
                     check(db.version in 1..4) { "Unsupported backup database version" }
                     db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
-                        check(cursor.moveToFirst() && cursor.getString(0) in setOf(
-                            "aa0f6cfc7351c57ed761785a142e4a00", "e235dd67b0a52228c8e513074e295a72",
-                            "7b7f1e18ec37febebc293fd51bdc8bca", "3c59ddf71c72c97568a780ae409f55df",
-                        )) { "This is not a compatible BookMT backup" }
+                        check(cursor.moveToFirst() && cursor.getString(0) in VALID_IDENTITY_HASHES) {
+                            "This is not a compatible BookMT backup"
+                        }
                     }
                     db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
                         check(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Corrupt backup database" }
@@ -158,6 +177,54 @@ class BackupManager @Inject constructor(
         }
     }
 
+    /** Inspects and validates a backup ZIP at [source] without modifying live or staged files. */
+    suspend fun inspect(source: Uri): Result<BackupPreview> = withContext(dispatchers.io) {
+        runCatching {
+            val input = context.contentResolver.openInputStream(source)
+                ?: error("Cannot open input stream")
+            input.use { stream ->
+                inspectZipStream(stream, context.cacheDir, ::inspectDatabaseFile)
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    private fun inspectDatabaseFile(dbFile: File): DbInspectionStats {
+        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
+            check(db.version in 1..4) { "Unsupported backup database version" }
+            db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0) in VALID_IDENTITY_HASHES) {
+                    "This is not a compatible BookMT backup"
+                }
+            }
+            db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                check(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Corrupt backup database" }
+            }
+            val bookCount = db.rawQuery("SELECT COUNT(*) FROM books", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+            val bookmarkCount = db.rawQuery("SELECT COUNT(*) FROM bookmarks", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+            val referenced = mutableSetOf<String>()
+            db.rawQuery("SELECT uri, cover_image_path FROM books", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    for (idx in 0..1) {
+                        val value = if (cursor.isNull(idx)) null else cursor.getString(idx)
+                        if (value?.startsWith("bookmt-backup://") == true) {
+                            referenced += value.removePrefix("bookmt-backup://")
+                        }
+                    }
+                }
+            }
+            return DbInspectionStats(
+                version = db.version,
+                bookCount = bookCount,
+                bookmarkCount = bookmarkCount,
+                referencedAssets = referenced,
+            )
+        }
+    }
+
     private fun dataStoreFiles(): List<Pair<String, File>> {
         val dir = File(context.filesDir, "datastore")
         return listOf(
@@ -178,6 +245,12 @@ class BackupManager @Inject constructor(
         const val DATASTORE_DIR = "datastore"
         private const val PENDING_DIR = "pending-restore"
         private const val MAX_BACKUP_BYTES = 4L * 1024 * 1024 * 1024
+        private val VALID_IDENTITY_HASHES = setOf(
+            "aa0f6cfc7351c57ed761785a142e4a00",
+            "e235dd67b0a52228c8e513074e295a72",
+            "7b7f1e18ec37febebc293fd51bdc8bca",
+            "3c59ddf71c72c97568a780ae409f55df",
+        )
         private val allowedEntries = setOf(
             DB_ENTRY,
             "$DATASTORE_DIR/${Constants.SETTINGS_DATASTORE_NAME}.preferences_pb",
@@ -192,6 +265,88 @@ class BackupManager @Inject constructor(
             BOOKS_ASSET_REGEX.matches(name) ||
                 COVERS_ASSET_REGEX.matches(name) ||
                 FONTS_ASSET_REGEX.matches(name)
+
+        internal fun inspectZipStream(
+            input: InputStream,
+            tempDir: File,
+            dbInspector: (File) -> DbInspectionStats,
+        ): BackupPreview {
+            val seen = mutableSetOf<String>()
+            var totalBytes = 0L
+            var packagedBooks = 0
+            var packagedCovers = 0
+            var packagedFonts = 0
+            var hasSettings = false
+            val tempDb = File.createTempFile("backup-inspect-", ".db", tempDir)
+            var hasDb = false
+            try {
+                ZipInputStream(input.buffered()).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        if (entry.isDirectory) {
+                            zip.closeEntry()
+                            continue
+                        }
+                        val isAllowed = entry.name in allowedEntries
+                        val isAsset = assetEntry(entry.name)
+                        check(isAllowed || isAsset) { "Unknown backup entry: ${entry.name}" }
+                        check(seen.add(entry.name)) { "Duplicate backup entry: ${entry.name}" }
+                        check(seen.size <= 100_000) { "Too many backup entries" }
+
+                        val buffer = ByteArray(8192)
+                        if (entry.name == DB_ENTRY) {
+                            hasDb = true
+                            tempDb.outputStream().use { out ->
+                                while (true) {
+                                    val count = zip.read(buffer)
+                                    if (count < 0) break
+                                    totalBytes += count
+                                    check(totalBytes <= MAX_BACKUP_BYTES) { "Backup is too large" }
+                                    out.write(buffer, 0, count)
+                                }
+                            }
+                        } else {
+                            while (true) {
+                                val count = zip.read(buffer)
+                                if (count < 0) break
+                                totalBytes += count
+                                check(totalBytes <= MAX_BACKUP_BYTES) { "Backup is too large" }
+                            }
+                            when {
+                                BOOKS_ASSET_REGEX.matches(entry.name) -> packagedBooks++
+                                COVERS_ASSET_REGEX.matches(entry.name) -> packagedCovers++
+                                FONTS_ASSET_REGEX.matches(entry.name) -> packagedFonts++
+                                entry.name.startsWith("$DATASTORE_DIR/") -> hasSettings = true
+                            }
+                        }
+                        zip.closeEntry()
+                    }
+                }
+                check(seen.isNotEmpty()) { "Backup file contained no recognizable data" }
+                val dbStats = if (hasDb) {
+                    dbInspector(tempDb).also { stats ->
+                        for (relative in stats.referencedAssets) {
+                            check(assetEntry(relative) && relative in seen) { "Missing book asset: $relative" }
+                        }
+                    }
+                } else {
+                    null
+                }
+                return BackupPreview(
+                    hasDatabase = hasDb,
+                    databaseVersion = dbStats?.version,
+                    bookCount = dbStats?.bookCount ?: 0,
+                    bookmarkCount = dbStats?.bookmarkCount ?: 0,
+                    packagedBooks = packagedBooks,
+                    packagedCovers = packagedCovers,
+                    packagedFonts = packagedFonts,
+                    hasSettings = hasSettings,
+                    totalUnpackedBytes = totalBytes,
+                )
+            } finally {
+                tempDb.delete()
+            }
+        }
 
         /** Recover interrupted installs before Room or DataStore can open any live file. */
         fun applyPendingRestore(context: Context) {

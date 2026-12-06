@@ -74,7 +74,7 @@ fun ReaderScreen(
         return
     }
     val theme = state.settings.resolvedTheme(androidx.compose.foundation.isSystemInDarkTheme())
-    com.TopMob.bookmt.presentation.theme.BookMTTheme(theme) {
+    com.TopMob.bookmt.presentation.theme.BookMTTheme(theme, state.settings.appearance.customColors) {
         ReaderScreenContent(onNavigateBack, viewModel, state, theme)
     }
 }
@@ -93,7 +93,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
         PdfReaderScreen(onNavigateBack)
         return
     }
-    val colors = ReaderColors.forTheme(theme)
+    val colors = ReaderColors.forTheme(theme, state.settings.appearance.customColors)
     ReadingTimeTracker(
         onResumed = viewModel::onReadingResumed,
         onPaused = viewModel::onReadingPaused,
@@ -281,7 +281,8 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             } else null,
             onToggleTheme = {
                 val dark = theme == com.TopMob.bookmt.domain.model.ReaderTheme.NIGHT ||
-                    theme == com.TopMob.bookmt.domain.model.ReaderTheme.AMOLED_BLACK
+                    theme == com.TopMob.bookmt.domain.model.ReaderTheme.AMOLED_BLACK ||
+                    (theme == com.TopMob.bookmt.domain.model.ReaderTheme.CUSTOM && state.settings.appearance.customColors.isDark())
                 viewModel.onUpdateSettings { settings ->
                     settings.withReaderTheme(if (dark) settings.appearance.lastLightTheme else settings.appearance.lastDarkTheme)
                 }

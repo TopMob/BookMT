@@ -7,6 +7,7 @@ import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.unit.dp
+import com.TopMob.bookmt.domain.model.CustomThemeColors
 import com.TopMob.bookmt.domain.model.ReaderTheme
 
 val LocalComfortPalette = staticCompositionLocalOf { ComfortPalettes.Day }
@@ -15,9 +16,10 @@ val LocalComfortPalette = staticCompositionLocalOf { ComfortPalettes.Day }
 @Composable
 fun BookMTTheme(
     theme: ReaderTheme = if (isSystemInDarkTheme()) ReaderTheme.NIGHT else ReaderTheme.DAY,
+    customColors: CustomThemeColors? = null,
     content: @Composable () -> Unit,
 ) {
-    val palette = ComfortPalettes.forTheme(theme)
+    val palette = ComfortPalettes.forTheme(theme, customColors)
     val scheme = remember(palette) { palette.materialColors() }
     CompositionLocalProvider(LocalComfortPalette provides palette) {
         MaterialTheme(colorScheme = scheme, typography = Typography, shapes = ComfortShapes) {

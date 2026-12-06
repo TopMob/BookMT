@@ -31,4 +31,8 @@
     <string name="tts_model_deleted">Voice model deleted</string>
     <string name="tts_model_delete_confirm_title">Delete voice model?</string>
     <string name="tts_model_delete_confirm_body">Remove \"%s\" from this device? You can import it again later.</string>
+    <string name="tts_preview_voice">Preview voice</string>
+    <string name="tts_preview_stop">Stop preview</string>
+    <string name="tts_sample_text_ru">Добрый вечер. Это образец звучания выбранного голоса.</string>
+    <string name="tts_sample_text_en">Good evening. This is a sample of the selected voice.</string>
 </resources>

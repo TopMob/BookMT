@@ -12,4 +12,18 @@
     <string name="comfort_library_hint">Add a book from your device to start reading.</string>
     <string name="comfort_no_matches">No books match these filters</string>
     <string name="comfort_no_matches_hint">Try changing the search or clearing filters.</string>
+    <string name="appearance_theme_custom">Custom</string>
+    <string name="appearance_custom_editor_title">Custom theme colors</string>
+    <string name="appearance_custom_editor_subtitle">Background, text and accent colors</string>
+    <string name="appearance_custom_presets">Presets</string>
+    <string name="appearance_custom_background">Background</string>
+    <string name="appearance_custom_text">Text</string>
+    <string name="appearance_custom_accent">Accent</string>
+    <string name="appearance_custom_preview_title">Chapter One</string>
+    <string name="appearance_custom_preview_body">The rain tapped softly against the window while the lamp cast a warm glow across the page.</string>
+    <string name="appearance_custom_contrast">Contrast: %1$.1f:1</string>
+    <string name="appearance_custom_contrast_low">Low contrast — text may be hard to read</string>
+    <string name="appearance_custom_contrast_blocked">Contrast is too low (minimum 3.0:1)</string>
+    <string name="appearance_custom_apply">Apply</string>
+    <string name="appearance_custom_reset">Reset</string>
 </resources>

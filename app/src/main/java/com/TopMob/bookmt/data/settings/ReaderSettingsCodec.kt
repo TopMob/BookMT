@@ -18,6 +18,11 @@ internal object ReaderSettingsCodec {
             lastDarkTheme = decodeEnum(this[Keys.DARK_THEME], ReaderTheme.entries,
                 if (savedTheme == ReaderTheme.AMOLED_BLACK) ReaderTheme.AMOLED_BLACK else ReaderTheme.NIGHT),
             motion = decodeEnum(this[Keys.MOTION], MotionMode.entries, MotionMode.SYSTEM),
+            customColors = CustomThemeColors(
+                backgroundArgb = this[Keys.CUSTOM_BG] ?: CustomThemeColors.DEFAULT_BACKGROUND,
+                textArgb = this[Keys.CUSTOM_TEXT] ?: CustomThemeColors.DEFAULT_TEXT,
+                accentArgb = this[Keys.CUSTOM_ACCENT] ?: CustomThemeColors.DEFAULT_ACCENT,
+            ),
         ).sanitized()
         return ReaderSettings(
             appearance = appearance,
@@ -72,6 +77,9 @@ internal object ReaderSettingsCodec {
         this[Keys.LIGHT_THEME] = s.appearance.lastLightTheme.name
         this[Keys.DARK_THEME] = s.appearance.lastDarkTheme.name
         this[Keys.MOTION] = s.appearance.motion.name
+        this[Keys.CUSTOM_BG] = s.appearance.customColors.backgroundArgb
+        this[Keys.CUSTOM_TEXT] = s.appearance.customColors.textArgb
+        this[Keys.CUSTOM_ACCENT] = s.appearance.customColors.accentArgb
         this[Keys.THEME] = s.theme.name
         this[Keys.FONT_SIZE] = s.fontSizeSp
         this[Keys.FONT_FAMILY] = s.fontFamily.name
@@ -114,6 +122,9 @@ internal object ReaderSettingsCodec {
         val LIGHT_THEME = stringPreferencesKey("last_light_theme")
         val DARK_THEME = stringPreferencesKey("last_dark_theme")
         val MOTION = stringPreferencesKey("motion_mode")
+        val CUSTOM_BG = intPreferencesKey("custom_theme_bg")
+        val CUSTOM_TEXT = intPreferencesKey("custom_theme_text")
+        val CUSTOM_ACCENT = intPreferencesKey("custom_theme_accent")
         val BOOK_FORMATTING = booleanPreferencesKey("book_formatting")
         val HYPHENATION = booleanPreferencesKey("hyphenation")
         val TTS_SENTENCE_PAUSE = intPreferencesKey("tts_sentence_pause_ms")

@@ -8,7 +8,15 @@ package com.TopMob.bookmt.domain.model
 enum class BookFormat(val extensions: Set<String>, val mimeTypes: Set<String>) {
     TXT(setOf("txt"), setOf("text/plain")),
     MARKDOWN(setOf("md", "markdown"), setOf("text/markdown", "text/x-markdown")),
-    FB2(setOf("fb2"), setOf("application/x-fictionbook+xml")),
+    FB2(
+        setOf("fb2"),
+        setOf(
+            "application/x-fictionbook+xml",
+            "application/x-fictionbook",
+            "application/x-fictionbook+zip",
+            "application/fb2+zip",
+        ),
+    ),
     PDF(setOf("pdf"), setOf("application/pdf")),
     EPUB(setOf("epub"), setOf("application/epub+zip")),
     UNKNOWN(emptySet(), emptySet());

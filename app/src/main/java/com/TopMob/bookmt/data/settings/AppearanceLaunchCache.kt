@@ -16,8 +16,18 @@ object AppearanceLaunchCache {
         val names = mapOf("app" to value.appTheme.name, "motion" to value.motion.name,
             "light" to value.lastLightTheme.name, "dark" to value.lastDarkTheme.name,
             "inherit" to value.readerFollowsApp.toString())
-        if (prefs.getInt("ui_version", 0) != 2 || names.any { (key, name) -> prefs.getString(key, null) != name }) {
-            prefs.edit().putInt("ui_version", 2).also { editor -> names.forEach { (key, name) -> editor.putString(key, name) } }.apply()
+        val custom = value.customColors.sanitized()
+        val colorsChanged = !prefs.contains("custom_bg") ||
+            prefs.getInt("custom_bg", 0) != custom.backgroundArgb ||
+            prefs.getInt("custom_text", 0) != custom.textArgb ||
+            prefs.getInt("custom_accent", 0) != custom.accentArgb
+        if (prefs.getInt("ui_version", 0) != 2 || names.any { (key, name) -> prefs.getString(key, null) != name } || colorsChanged) {
+            prefs.edit().putInt("ui_version", 2)
+                .putInt("custom_bg", custom.backgroundArgb)
+                .putInt("custom_text", custom.textArgb)
+                .putInt("custom_accent", custom.accentArgb)
+                .also { editor -> names.forEach { (key, name) -> editor.putString(key, name) } }
+                .apply()
         }
     }
 
@@ -30,6 +40,11 @@ object AppearanceLaunchCache {
             lastLightTheme = ReaderTheme.entries.firstOrNull { it.name == prefs.getString("light", null) } ?: ReaderTheme.DAY,
             lastDarkTheme = ReaderTheme.entries.firstOrNull { it.name == prefs.getString("dark", null) } ?: ReaderTheme.NIGHT,
             readerFollowsApp = prefs.getString("inherit", "true") != "false",
+            customColors = CustomThemeColors(
+                backgroundArgb = prefs.getInt("custom_bg", CustomThemeColors.DEFAULT_BACKGROUND),
+                textArgb = prefs.getInt("custom_text", CustomThemeColors.DEFAULT_TEXT),
+                accentArgb = prefs.getInt("custom_accent", CustomThemeColors.DEFAULT_ACCENT),
+            ),
         ).sanitized()
         // One-time bootstrap for pre-comfort installations; a timeout is never persisted as a choice.
         return runBlocking(Dispatchers.IO) {

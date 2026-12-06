@@ -12,4 +12,18 @@
     <string name="comfort_library_hint">Добавьте книгу с устройства, чтобы начать читать.</string>
     <string name="comfort_no_matches">По этим условиям книг нет</string>
     <string name="comfort_no_matches_hint">Попробуйте изменить поиск или сбросить фильтры.</string>
+    <string name="appearance_theme_custom">Своя</string>
+    <string name="appearance_custom_editor_title">Цвета своей темы</string>
+    <string name="appearance_custom_editor_subtitle">Фон, текст и акцент</string>
+    <string name="appearance_custom_presets">Заготовки</string>
+    <string name="appearance_custom_background">Фон</string>
+    <string name="appearance_custom_text">Текст</string>
+    <string name="appearance_custom_accent">Акцент</string>
+    <string name="appearance_custom_preview_title">Глава первая</string>
+    <string name="appearance_custom_preview_body">Дождь тихо стучал по стеклу, а лампа бросала мягкий свет на раскрытую страницу.</string>
+    <string name="appearance_custom_contrast">Контраст: %1$.1f:1</string>
+    <string name="appearance_custom_contrast_low">Низкий контраст — текст может быть трудно читать</string>
+    <string name="appearance_custom_contrast_blocked">Слишком низкий контраст (минимум 3.0:1)</string>
+    <string name="appearance_custom_apply">Применить</string>
+    <string name="appearance_custom_reset">Сбросить</string>
 </resources>

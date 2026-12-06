@@ -47,7 +47,10 @@ object ParserModule {
 
     @Provides
     @IntoSet
-    fun providePdfParser(dispatchers: DispatcherProvider): BookParser = PdfBookParser(dispatchers)
+    fun providePdfParser(
+        dispatchers: DispatcherProvider,
+        @dagger.hilt.android.qualifiers.ApplicationContext context: android.content.Context,
+    ): BookParser = PdfBookParser(dispatchers, context.applicationContext)
 
     @Provides
     @Singleton

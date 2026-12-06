@@ -115,4 +115,23 @@ class ReaderSettingsCodecTest {
         assertEquals(2.25f, prefs.toReaderSettings().ttsSpeed, 0.001f)
         assertEquals(ReaderSettings.MAX_TTS_SPEED, ReaderSettings(ttsSpeed = 3.5f).sanitized().ttsSpeed, 0.001f)
     }
+
+    @Test fun `custom theme mode and colors round trip and fallback safely for legacy prefs`() {
+        val custom = CustomThemeColors(
+            backgroundArgb = 0xFF141C26.toInt(),
+            textArgb = 0xFFD9E2EC.toInt(),
+            accentArgb = 0xFF7FA6C9.toInt(),
+        )
+        val original = ReaderSettings().withAppTheme(AppThemeMode.CUSTOM)
+            .copy(appearance = ReaderSettings().withAppTheme(AppThemeMode.CUSTOM).appearance.copy(customColors = custom))
+        val prefs = mutablePreferencesOf()
+        prefs.writeReaderSettings(original)
+        val restored = prefs.toReaderSettings()
+        assertEquals(AppThemeMode.CUSTOM, restored.appearance.appTheme)
+        assertEquals(ReaderTheme.CUSTOM, restored.resolvedTheme(false))
+        assertEquals(custom, restored.appearance.customColors)
+
+        val legacy = preferencesOf(stringPreferencesKey("theme") to "DAY").toReaderSettings()
+        assertEquals(CustomThemeColors(), legacy.appearance.customColors)
+    }
 }

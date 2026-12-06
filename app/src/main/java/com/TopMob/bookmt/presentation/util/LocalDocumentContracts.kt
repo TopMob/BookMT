@@ -19,3 +19,8 @@ class LocalCreateDocument(mimeType: String) : ActivityResultContracts.CreateDocu
     override fun createIntent(context: Context, input: String): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }
+
+class LocalOpenDocumentTree : ActivityResultContracts.OpenDocumentTree() {
+    override fun createIntent(context: Context, input: android.net.Uri?): Intent =
+        super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+}

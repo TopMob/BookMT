@@ -3,12 +3,16 @@ package com.TopMob.bookmt.data.importing
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.core.common.Resource
+import com.TopMob.bookmt.domain.model.BookFormat
 import com.TopMob.bookmt.domain.usecase.ImportBookUseCase
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -21,6 +25,13 @@ import javax.inject.Singleton
 data class ImportBatch(val bookIds: List<Long>, val failures: List<String>)
 
 data class ImportProgress(val completed: Int, val total: Int)
+
+data class FolderScanResult(
+    val found: Int,
+    val imported: Int,
+    val alreadyInLibrary: Int,
+    val failures: List<String>,
+)
 
 @Singleton
 class DocumentImport @Inject constructor(
@@ -71,6 +82,105 @@ class DocumentImport @Inject constructor(
                 }
             } finally { current.value = null }
             ImportBatch(bookIds, failures)
+        }
+    }
+
+    suspend fun scanFolder(treeUri: Uri): FolderScanResult = mutex.withLock {
+        withContext(dispatchers.io) {
+            current.value = ImportProgress(0, 0)
+            val resolver = context.contentResolver
+            runCatching {
+                resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val found = mutableListOf<Triple<Uri, String, String?>>()
+            val failures = mutableListOf<String>()
+            try {
+                val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+                val queue = ArrayDeque<Pair<String, Int>>()
+                val visited = HashSet<String>()
+                queue.addLast(rootId to 0)
+                while (queue.isNotEmpty() && found.size < MAX_SCAN_FILES) {
+                    currentCoroutineContext().ensureActive()
+                    val (docId, depth) = queue.removeFirst()
+                    if (!visited.add(docId)) continue
+                    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+                    resolver.query(
+                        childrenUri,
+                        arrayOf(
+                            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                            DocumentsContract.Document.COLUMN_MIME_TYPE,
+                        ),
+                        null,
+                        null,
+                        null,
+                    )?.use { cursor ->
+                        while (cursor.moveToNext() && found.size < MAX_SCAN_FILES) {
+                            currentCoroutineContext().ensureActive()
+                            val childId = cursor.getString(0) ?: continue
+                            val name = cursor.getString(1) ?: ""
+                            val mime = cursor.getString(2)
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                if (depth < MAX_SCAN_DEPTH && childId !in visited) {
+                                    queue.addLast(childId to (depth + 1))
+                                }
+                            } else if (isSupportedBookFile(name, mime)) {
+                                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                                found += Triple(docUri, name, mime)
+                            }
+                        }
+                    }
+                }
+                if (found.isEmpty()) {
+                    return@withContext FolderScanResult(0, 0, 0, emptyList())
+                }
+                val existingIds = books.observeBooks().first().mapTo(HashSet()) { it.id }
+                val seenIds = HashSet<Long>()
+                var imported = 0
+                var alreadyInLibrary = 0
+                found.forEachIndexed { index, (docUri, name, mime) ->
+                    currentCoroutineContext().ensureActive()
+                    current.value = ImportProgress(index, found.size)
+                    try {
+                        when (val result = importBook(docUri.toString(), name, mime)) {
+                            is Resource.Success -> {
+                                val id = result.data.id
+                                if (id in existingIds || !seenIds.add(id)) {
+                                    alreadyInLibrary++
+                                } else {
+                                    imported++
+                                }
+                            }
+                            is Resource.Error -> failures += "$name: ${result.message.orEmpty()}"
+                            Resource.Loading -> Unit
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        failures += "$name: ${e.message}"
+                    }
+                    current.value = ImportProgress(index + 1, found.size)
+                }
+                FolderScanResult(
+                    found = found.size,
+                    imported = imported,
+                    alreadyInLibrary = alreadyInLibrary,
+                    failures = failures,
+                )
+            } finally {
+                current.value = null
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_SCAN_DEPTH = 12
+        private const val MAX_SCAN_FILES = 5_000
+
+        internal fun isSupportedBookFile(name: String, mimeType: String?): Boolean {
+            if (name.isBlank() || name.startsWith(".")) return false
+            return BookFormat.fromFileName(name) != BookFormat.UNKNOWN ||
+                BookFormat.fromMimeType(mimeType) != BookFormat.UNKNOWN
         }
     }
 }

@@ -2,6 +2,7 @@ package com.TopMob.bookmt.presentation.theme
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.TopMob.bookmt.domain.model.CustomThemeColors
 import com.TopMob.bookmt.domain.model.ReaderTheme
 
 @Immutable
@@ -23,5 +24,8 @@ data class ReaderColors(
             ReaderTheme.AMOLED_BLACK -> AmoledBlack
             ReaderTheme.CUSTOM -> custom ?: Day
         }
+
+        fun forTheme(theme: ReaderTheme, customColors: CustomThemeColors): ReaderColors =
+            if (theme == ReaderTheme.CUSTOM) from(ComfortPalettes.fromCustom(customColors)) else forTheme(theme)
     }
 }

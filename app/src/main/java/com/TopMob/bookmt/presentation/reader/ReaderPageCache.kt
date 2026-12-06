@@ -113,4 +113,10 @@ internal object ReaderPageCache {
             .joinToString("") { "%02x".format(it) }
         return java.io.File(directory, "layout-$hash.bin").also { lastLayoutFile = LayoutFileCache(cacheKey, it) }
     }
+
+    @Synchronized
+    fun clear() {
+        entry = null
+        lastLayoutFile = null
+    }
 }

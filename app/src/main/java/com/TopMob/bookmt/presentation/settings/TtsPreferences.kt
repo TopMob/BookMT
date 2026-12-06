@@ -6,7 +6,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,9 +35,31 @@ fun TtsPreferences(
     onSelectModel: ((String) -> Unit)? = null,
     onImportModel: (() -> Unit)? = null,
     onDeleteModel: ((String) -> Unit)? = null,
+    previewVoiceId: String? = null,
+    onPreviewVoice: ((VoiceProfile, String) -> Unit)? = null,
 ) {
     var license by remember { mutableStateOf(false) }
+    var pendingPreviewVoice by remember { mutableStateOf<VoiceProfile?>(null) }
     var pendingDelete by remember { mutableStateOf<TtsModelDescriptor?>(null) }
+    val sampleRu = stringResource(R.string.tts_sample_text_ru)
+    val sampleEn = stringResource(R.string.tts_sample_text_en)
+    fun sampleFor(voice: VoiceProfile): String {
+        val idLower = voice.id.lowercase()
+        val isRussian = idLower.startsWith("teratts-ru") ||
+            idLower.contains("ru_") ||
+            idLower.contains("ru-") ||
+            voice.displayName.contains("(RU)", ignoreCase = true)
+        return if (isRussian) sampleRu else sampleEn
+    }
+    fun triggerPreview(voice: VoiceProfile) {
+        if (onPreviewVoice == null) return
+        if (settings.ttsLicenseAccepted) {
+            onPreviewVoice(voice, sampleFor(voice))
+        } else {
+            pendingPreviewVoice = voice
+            license = true
+        }
+    }
 
     HorizontalDivider(Modifier.padding(vertical = 12.dp))
     Text(stringResource(R.string.tts_title), style = MaterialTheme.typography.titleMedium)
@@ -121,6 +145,8 @@ fun TtsPreferences(
                 SpeakerRole.FEMALE_CHARACTER !in voice.suitableRoles
             update { it.copy(ttsNarratorVoiceId = voice.id, ttsMaleVoice = isMale) }
         },
+        previewing = previewVoiceId == assignment.narrator.id,
+        onPreview = onPreviewVoice?.let { { triggerPreview(assignment.narrator) } },
     )
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
@@ -137,17 +163,23 @@ fun TtsPreferences(
         )
     }
     if (settings.ttsMultiVoice && activeVoices.size > 1) {
+        val femaleDialogueVoice = assignment.femaleCharacter ?: assignment.narrator
+        val maleDialogueVoice = assignment.maleCharacter ?: assignment.narrator
         VoiceChipRow(
             title = stringResource(R.string.tts_voice_female_dialogue),
             voices = activeVoices,
-            selectedId = assignment.femaleCharacter?.id ?: assignment.narrator.id,
+            selectedId = femaleDialogueVoice.id,
             onSelect = { voice -> update { it.copy(ttsFemaleVoiceId = voice.id) } },
+            previewing = previewVoiceId == femaleDialogueVoice.id,
+            onPreview = onPreviewVoice?.let { { triggerPreview(femaleDialogueVoice) } },
         )
         VoiceChipRow(
             title = stringResource(R.string.tts_voice_male_dialogue),
             voices = activeVoices,
-            selectedId = assignment.maleCharacter?.id ?: assignment.narrator.id,
+            selectedId = maleDialogueVoice.id,
             onSelect = { voice -> update { it.copy(ttsMaleVoiceId = voice.id) } },
+            previewing = previewVoiceId == maleDialogueVoice.id,
+            onPreview = onPreviewVoice?.let { { triggerPreview(maleDialogueVoice) } },
         )
     }
     CommittedPreferenceSlider(
@@ -170,8 +202,17 @@ fun TtsPreferences(
     ) { value -> update { it.copy(ttsParagraphPauseMs = value.toInt()) } }
     Text(stringResource(R.string.tts_settings_hint), style = MaterialTheme.typography.bodySmall)
     TextButton(onClick = { license = true }) { Text(stringResource(R.string.tts_license)) }
-    if (license) TtsLicenseDialog(onDismiss = { license = false }) {
-        update { it.copy(ttsLicenseAccepted = true) }; license = false
+    if (license) TtsLicenseDialog(onDismiss = {
+        pendingPreviewVoice = null
+        license = false
+    }) {
+        update { it.copy(ttsLicenseAccepted = true) }
+        license = false
+        val pending = pendingPreviewVoice
+        pendingPreviewVoice = null
+        if (pending != null && onPreviewVoice != null) {
+            onPreviewVoice(pending, sampleFor(pending))
+        }
     }
     pendingDelete?.let { target ->
         AlertDialog(
@@ -198,8 +239,25 @@ private fun VoiceChipRow(
     voices: List<VoiceProfile>,
     selectedId: String,
     onSelect: (VoiceProfile) -> Unit,
+    previewing: Boolean = false,
+    onPreview: (() -> Unit)? = null,
 ) {
-    Text(title, style = MaterialTheme.typography.labelLarge)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+        if (onPreview != null) {
+            IconButton(onClick = onPreview) {
+                Icon(
+                    imageVector = if (previewing) Icons.Filled.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = stringResource(
+                        if (previewing) R.string.tts_preview_stop else R.string.tts_preview_voice,
+                    ),
+                )
+            }
+        }
+    }
     Spacer(Modifier.height(4.dp))
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),

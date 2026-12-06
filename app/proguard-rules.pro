@@ -27,3 +27,12 @@
 -keep class com.TopMob.bookmt.data.tts.SherpaCancelCallback {
     public java.lang.Integer invoke(float[]);
 }
+
+# PDFBox-Android (offline PDF metadata, outline, text extraction, password decryption)
+-keep class com.tom_roush.pdfbox.** { *; }
+-keep class com.tom_roush.fontbox.** { *; }
+-keep,includedescriptorclasses class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+-dontwarn org.spongycastle.**
+-dontwarn com.gemalto.**
+-dontnote sun.java2d.cmm.kcms.KcmsServiceProvider
