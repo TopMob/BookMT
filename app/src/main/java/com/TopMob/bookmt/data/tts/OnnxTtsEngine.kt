@@ -42,6 +42,7 @@ class OnnxTtsEngine(
     }
     private var track: AudioTrack? = null
     private var trackFramesWritten = 0L
+    private var trackPlaybackSpeed = 1f
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -119,16 +120,17 @@ class OnnxTtsEngine(
                 }.map { (segment, normalized) ->
                     awaitUnpaused()
                     val voice = voices.voiceFor(segment.role)
+                    val speedSplit = SpeechAudio.splitSpeed(voice.speed)
                     val cacheKey = CachedAudioKey(
                         startOffset = segment.startOffset,
                         text = normalized.text,
                         voiceId = voice.id,
-                        speed = voice.speed,
+                        speed = speedSplit.synthesisSpeed,
                         pauseAfterMs = segment.pauseAfterMs,
                     )
                     val cached = synchronized(audioCache) { audioCache[cacheKey] }
                     if (cached != null) {
-                        return@map segment to cached
+                        return@map Triple(segment, cached, speedSplit.playbackSpeed)
                     }
                     val job = currentCoroutineContext()[Job]!!
                     val clauses = if (activeBackend?.descriptor?.kind == TtsModelKind.TERATTS) {
@@ -138,17 +140,17 @@ class OnnxTtsEngine(
                     }
                     var sampleRate = 0
                     val renderedChunks = ArrayList<FloatArray>(clauses.size)
-                    val speedFactor = voice.speed.coerceIn(0.5f, 2.0f)
+                    val synthVoice = voice.copy(speed = speedSplit.synthesisSpeed)
                     for (clause in clauses) {
                         val audio = activeSession.synthesize(
                             text = clause.text,
-                            voice = voice,
+                            voice = synthVoice,
                             language = normalized.language,
                         ) { stopped || !job.isActive }
                         ensureRunning()
                         if (audio.samples.isNotEmpty()) {
                             sampleRate = audio.sampleRate
-                            val scaledPause = (clause.pauseAfterMs / speedFactor).toInt()
+                            val scaledPause = (clause.pauseAfterMs / speedSplit.synthesisSpeed).toInt()
                             val trimmed = SpeechAudio.trimAndPad(
                                 samples = audio.samples,
                                 rate = audio.sampleRate,
@@ -176,12 +178,12 @@ class OnnxTtsEngine(
                     }
                     val synthesized = SynthesizedAudio(combined, sampleRate)
                     synchronized(audioCache) { audioCache[cacheKey] = synthesized }
-                    segment to synthesized
-                }.buffer(2).flowOn(dispatchers.default).collect { (segment, audio) ->
+                    Triple(segment, synthesized, speedSplit.playbackSpeed)
+                }.buffer(2).flowOn(dispatchers.default).collect { (segment, audio, playbackSpeed) ->
                     awaitUnpaused()
                     mutableState.update { it.copy(activeVoiceId = voices.voiceFor(segment.role).id,
                         currentSegment = segment, currentOffset = segment.startOffset) }
-                    play(audio.samples, audio.sampleRate)
+                    play(audio.samples, audio.sampleRate, playbackSpeed)
                     ensureRunning()
                 }
                 drainTrack()
@@ -195,7 +197,7 @@ class OnnxTtsEngine(
                 throw e
             }
             finally {
-                synchronized(audioLock) { track?.release(); track = null; trackFramesWritten = 0L }
+                synchronized(audioLock) { track?.release(); track = null; trackFramesWritten = 0L; trackPlaybackSpeed = 1f }
                 if (receiverRegistered) { context.unregisterReceiver(noisyReceiver); receiverRegistered = false }
                 abandonFocus()
             }
@@ -211,7 +213,7 @@ class OnnxTtsEngine(
             try { existing?.release() } catch (_: Exception) {}
             val bufferBytes = maxOf(
                 AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT),
-                sampleRate / 5 * 4
+                sampleRate / 2 * 4
             )
             val newTrack = AudioTrack.Builder().setAudioAttributes(attributes)
                 .setAudioFormat(
@@ -224,17 +226,28 @@ class OnnxTtsEngine(
                 .build()
             track = newTrack
             trackFramesWritten = 0L
+            trackPlaybackSpeed = 1f
             return newTrack
         }
     }
 
-    private suspend fun play(samples: FloatArray, sampleRate: Int) {
+    private suspend fun play(samples: FloatArray, sampleRate: Int, playbackSpeed: Float) {
         val output = getOrCreateTrack(sampleRate)
         check(output.state == AudioTrack.STATE_INITIALIZED) { context.getString(R.string.tts_error_audio_output) }
         awaitUnpaused()
         synchronized(audioLock) {
-            if (!paused && !stopped && output.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                output.play()
+            if (!paused && !stopped) {
+                if (kotlin.math.abs(trackPlaybackSpeed - playbackSpeed) > 0.005f) {
+                    runCatching {
+                        output.playbackParams = PlaybackParams()
+                            .setSpeed(playbackSpeed)
+                            .setPitch(1.0f)
+                        trackPlaybackSpeed = playbackSpeed
+                    }
+                }
+                if (output.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                    output.play()
+                }
             }
         }
         mutableState.update { it.copy(status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING) }
@@ -304,6 +317,7 @@ class OnnxTtsEngine(
             } catch (_: Exception) {}
             track = null
             trackFramesWritten = 0L
+            trackPlaybackSpeed = 1f
         }
         mutableState.update { it.copy(status = TtsStatus.STOPPED, currentSegment = null) }
     }

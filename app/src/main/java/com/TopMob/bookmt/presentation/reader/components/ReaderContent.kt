@@ -127,6 +127,16 @@ fun ReaderContent(
                 catch (e: Exception) { failure = e; latestError(e) }
             }
         }
+        LaunchedEffect(spokenSegment?.startOffset, audioActive, complete) {
+            val offset = spokenSegment?.startOffset ?: return@LaunchedEffect
+            if (audioActive && !complete && pages.isNotEmpty() && offset !in pages.first().startOffset until pages.last().endOffset) {
+                try {
+                    val target = content.chapterIndexAt(offset)
+                    if (target >= 0) pages = withContext(Dispatchers.Default) { block(target) }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { failure = e; latestError(e) }
+            }
+        }
         if (failure != null) {
             com.TopMob.bookmt.presentation.components.ComfortErrorState(
                 message = stringResource(R.string.reader_cache_error), actionLabel = stringResource(R.string.reader_rebuild_cache),

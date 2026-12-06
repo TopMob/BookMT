@@ -245,4 +245,54 @@ class ReaderViewModelTest {
         assertFalse(vm.uiState.value.searchBusy)
         assertTrue(vm.uiState.value.searchResults.isNotEmpty())
     }
+
+    @Test fun `active speech updates reading position and persists it on exit`() = runTest(dispatcher) {
+        val playback = MutableStateFlow(TtsPlaybackState())
+        every { tts.state } returns playback
+        every { settings.settings } returns MutableStateFlow(ReaderSettings(ttsLicenseAccepted = true))
+        coEvery { tts.start(any(), any(), any(), any(), any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        val vm = reader()
+        runCurrent()
+        vm.onPlayTts()
+        runCurrent()
+        playback.value = TtsPlaybackState(
+            status = com.TopMob.bookmt.domain.tts.TtsStatus.PLAYING,
+            bookId = 1,
+            sessionId = 0,
+            currentSegment = TextSegment("Текст дальше", SpeakerRole.NARRATOR, 4100),
+        )
+        runCurrent()
+        vm.onReadingPaused()
+        runCurrent()
+        coVerify { repository.saveListeningPosition(1, 4100, any()) }
+        coVerify { repository.saveReadingPosition(1, 4100f / 5000, 4100, any(), 1) }
+    }
+
+    @Test fun `stale viewport on exit does not overwrite latest spoken position`() = runTest(dispatcher) {
+        val playback = MutableStateFlow(TtsPlaybackState())
+        every { tts.state } returns playback
+        every { settings.settings } returns MutableStateFlow(ReaderSettings(ttsLicenseAccepted = true))
+        coEvery { tts.start(any(), any(), any(), any(), any()) } coAnswers { kotlinx.coroutines.awaitCancellation() }
+        val writes = mutableListOf<Int>()
+        coEvery { repository.saveReadingPosition(any(), any(), any(), any(), any()) } answers {
+            writes += thirdArg<Int>()
+        }
+        val vm = reader()
+        runCurrent()
+        vm.onPlayTts()
+        runCurrent()
+        playback.value = TtsPlaybackState(
+            status = com.TopMob.bookmt.domain.tts.TtsStatus.PLAYING,
+            bookId = 1,
+            sessionId = 0,
+            currentSegment = TextSegment("Текст дальше", SpeakerRole.NARRATOR, 4100),
+        )
+        runCurrent()
+        val store = ViewModelStore()
+        store.put("reader", vm)
+        store.clear()
+        vm.onScrollOffsetChanged(2345)
+        runCurrent()
+        assertEquals(4100, writes.last())
+    }
 }

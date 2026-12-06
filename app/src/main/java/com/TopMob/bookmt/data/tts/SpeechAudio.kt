@@ -2,8 +2,29 @@ package com.TopMob.bookmt.data.tts
 
 import kotlin.math.sqrt
 
+internal data class SpeechSpeedSplit(
+    val synthesisSpeed: Float,
+    val playbackSpeed: Float,
+)
+
 /** Removes model-generated boundary silence; speech inside the phrase is never time-stretched. */
 internal object SpeechAudio {
+    /**
+     * Splits requested reading speed into neural synthesis speed and `AudioTrack` playback speed.
+     *
+     * Android `AudioTrack` Sonic time-stretching safely supports `0.5×..2.0×` with preserved pitch.
+     * Across `0.75×..2.0×`, neural synthesis stays at `1.0×` so models never clip sentence endings.
+     * Above `2.0×` (up to `2.5×`), `AudioTrack` runs at `2.0×` and synthesis applies only a mild
+     * `<= 1.25×` speedup.
+     */
+    fun splitSpeed(requestedSpeed: Float): SpeechSpeedSplit {
+        val total = requestedSpeed.takeIf { it.isFinite() }
+            ?.coerceIn(0.5f, com.TopMob.bookmt.domain.model.ReaderSettings.MAX_TTS_SPEED)
+            ?: 1f
+        val playback = total.coerceIn(0.5f, MAX_PLAYBACK_SPEED)
+        val synthesis = (total / playback).coerceIn(0.5f, MAX_SYNTHESIS_SPEED)
+        return SpeechSpeedSplit(synthesisSpeed = synthesis, playbackSpeed = playback)
+    }
     fun trimAndPad(samples: FloatArray, rate: Int, pauseMs: Int): FloatArray {
         if (samples.isEmpty() || rate <= 0) return samples
         val window = (rate / 100).coerceAtLeast(1)
@@ -68,4 +89,6 @@ internal object SpeechAudio {
     private const val PEAK_CEILING = 0.92f
     private const val MIN_GAIN = 0.45f
     private const val MAX_GAIN = 2.4f
+    const val MAX_PLAYBACK_SPEED = 2.0f
+    const val MAX_SYNTHESIS_SPEED = 1.25f
 }

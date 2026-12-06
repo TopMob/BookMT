@@ -98,13 +98,8 @@ object DefaultVoices {
         voices.forEach { extraVoiceNames[it.id] = it.displayName }
     }
 
-    fun name(id: String, context: android.content.Context? = null): String {
-        if (context != null) {
-            if (id == female.id) return context.getString(com.TopMob.bookmt.R.string.voice_female)
-            if (id == male.id) return context.getString(com.TopMob.bookmt.R.string.voice_male)
-        }
-        return allBundled.firstOrNull { it.id == id }?.displayName
+    fun name(id: String): String =
+        allBundled.firstOrNull { it.id == id }?.displayName
             ?: extraVoiceNames[id]
             ?: id
-    }
 }

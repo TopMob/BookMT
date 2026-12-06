@@ -45,6 +45,8 @@ data class ReaderSettings(
         const val MAX_FONT_SIZE_SP = 40f
         const val MIN_LINE_SPACING = 1.0f
         const val MAX_LINE_SPACING = 2.5f
+        const val MIN_TTS_SPEED = 0.75f
+        const val MAX_TTS_SPEED = 2.5f
     }
 
     /** Bound restored/legacy preferences before they reach sliders or text measurement. */
@@ -57,7 +59,7 @@ data class ReaderSettings(
             horizontalMarginDp = horizontalMarginDp.coerceIn(0, 64),
             verticalMarginDp = verticalMarginDp.coerceIn(0, 64),
             autoPageSeconds = autoPageSeconds.coerceIn(5, 180),
-            ttsSpeed = ttsSpeed.takeIf { it.isFinite() }?.coerceIn(0.75f, 1.5f) ?: 1f,
+            ttsSpeed = ttsSpeed.takeIf { it.isFinite() }?.coerceIn(MIN_TTS_SPEED, MAX_TTS_SPEED) ?: 1f,
             ttsSentencePauseMs = ttsSentencePauseMs.coerceIn(0, 1000),
             ttsParagraphPauseMs = ttsParagraphPauseMs.coerceIn(0, 1500),
             brightnessLevel = brightnessLevel.takeIf { it.isFinite() }?.coerceIn(0.01f, 1f) ?: defaults.brightnessLevel,

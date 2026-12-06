@@ -1,12 +1,10 @@
 <resources>
     <string name="tts_title">Офлайн-озвучка</string>
-    <string name="tts_description">Русская нейросетевая речь · Piper RU (Ирина и Руслан). Оба голоса уже установлены. Звук создаётся на устройстве.</string>
-    <string name="tts_female">Женский · Ирина</string>
-    <string name="tts_male">Мужской · Руслан</string>
+    <string name="tts_description">Русская нейросетевая речь · TeraTTSv2 + RUAccent (4 голоса). Все голоса уже установлены. Звук создаётся на устройстве.</string>
     <string name="tts_speed">Скорость речи: %.2f×</string>
     <string name="tts_settings_hint">Голос и скорость применятся после остановки и нового запуска. Озвучка начинается с текущего места и продолжается при выключенном экране.</string>
     <string name="tts_license">Условия голосовой модели</string>
-    <string name="tts_license_intro">BookMT использует локальные офлайн-голоса (Piper RU: Ирина и Руслан, espeak-ng, sherpa-onnx, ONNX Runtime). Это синтезированная речь. Нажимая «Принимаю», вы подтверждаете ознакомление с лицензионными уведомлениями ниже. Для чтения без озвучки согласие не требуется. Никакие данные никуда не отправляются.</string>
+    <string name="tts_license_intro">BookMT использует локальные офлайн-голоса (TeraTTSv2, RUAccent, ONNX Runtime, а также sherpa-onnx для локально импортированных моделей). Это синтезированная речь. Нажимая «Принимаю», вы подтверждаете ознакомление с лицензионными уведомлениями ниже. Для чтения без озвучки согласие не требуется. Никакие данные никуда не отправляются.</string>
     <string name="tts_accept">Принимаю</string>
     <string name="tts_cancel">Отмена</string>
     <string name="tts_pause">Приостановить озвучку</string>
@@ -21,7 +19,7 @@
     <string name="tts_error_playback">Ошибка воспроизведения (%d).</string>
     <string name="tts_error_generic">Ошибка офлайн-озвучки.</string>
     <string name="tts_models_title">Голосовая модель</string>
-    <string name="tts_model_bundled">Встроенная · 2 голоса</string>
+    <string name="tts_model_bundled">Встроенная · 4 голоса</string>
     <string name="tts_model_imported_meta">Локальная · голосов: %1$d · %2$s</string>
     <string name="tts_model_imported_voices">Локальная · голосов: %d</string>
     <string name="tts_model_import">Импортировать архив модели</string>

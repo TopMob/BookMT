@@ -4,11 +4,11 @@
 
 ## Возможности
 
-- EPUB, FB2, TXT, Markdown и PDF;
-- пагинация и непрерывная прокрутка;
-- поиск по книге и закладки;
+- EPUB, FB2, FB2.ZIP, TXT, Markdown и PDF;
+- пагинация, непрерывная прокрутка и русские переносы слов;
+- метаданные серий, поиск по книге и закладки;
 - темы Day, Sepia, Night и AMOLED;
-- локальный TTS на базе Sherpa-ONNX;
+- встроенный офлайн-TTS TeraTTSv2 + RUAccent (4 русских голоса, озвучка диалогов, таймер сна) и импорт локальных моделей через sherpa-onnx;
 - импорт книг и резервное копирование без обязательного сетевого доступа.
 
 Приложение ориентировано на локальную обработку данных: библиотека, настройки и синтез речи работают на устройстве.
@@ -20,7 +20,7 @@
 ```bash
 git clone https://github.com/TopMob/BookMT.git
 cd BookMT
-python tools/prepare_tts.py
+python tools/prepare_tts.py --skip-large-ruaccent
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ```
@@ -37,7 +37,7 @@ python tools/prepare_tts.py
 
 ## Стек
 
-Kotlin, Jetpack Compose, Material 3, Hilt, Room, DataStore, Kotlin Coroutines, Sherpa-ONNX.
+Kotlin, Jetpack Compose, Material 3, Hilt, Room, DataStore, Kotlin Coroutines, ONNX Runtime, Sherpa-ONNX.
 
 ## Статус
 

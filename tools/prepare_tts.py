@@ -38,22 +38,6 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def reuse_legacy_cache(target: Path, sha256: str) -> bool:
-    if target.exists():
-        return True
-    legacy_map = {
-        "accents.json.gz": CACHE / "ruaccent-accents.json.gz",
-        "yo_words.json.gz": CACHE / "ruaccent-yo_words.json.gz",
-    }
-    candidate = legacy_map.get(target.name)
-    if candidate and candidate.is_file() and digest(candidate) == sha256:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(candidate, target)
-        print(f"Reused cached {candidate.name} -> {target.relative_to(CACHE)}", flush=True)
-        return True
-    return False
-
-
 def download_file(url: str, temporary: Path) -> None:
     if CURL:
         for attempt in range(1, 13):
@@ -84,7 +68,6 @@ def download_file(url: str, temporary: Path) -> None:
 
 def fetch(target: Path, url: str, size: int, sha256: str, offline: bool) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    reuse_legacy_cache(target, sha256)
     if not target.exists():
         if offline:
             raise SystemExit(f"Missing {target}; run once without --offline.")
@@ -233,10 +216,15 @@ def stage_teratts_assets() -> None:
         assert len(table) == 65536
         indexer_dst.write_bytes(struct.pack("<65536i", *table))
 
-    # 3. Voice styles converted from .npy to raw float32 .bin
+    # 3. Russian voice styles converted from .npy to raw float32 .bin
     styles_src = TERATTS_CACHE / "styles"
+    styles_dst = dest / "styles"
+    if styles_dst.is_dir():
+        for existing_dir in styles_dst.iterdir():
+            if existing_dir.is_dir() and not existing_dir.name.startswith("ru_"):
+                shutil.rmtree(existing_dir)
     for voice_dir in sorted(styles_src.iterdir()):
-        if not voice_dir.is_dir():
+        if not voice_dir.is_dir() or not voice_dir.name.startswith("ru_"):
             continue
         for stem, expected_shape in (("style_ttl", (1, 50, 256)), ("style_dp", (1, 8, 16))):
             npy_path = voice_dir / f"{stem}.npy"

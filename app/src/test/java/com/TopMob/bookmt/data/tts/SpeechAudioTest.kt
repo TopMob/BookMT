@@ -41,4 +41,34 @@ class SpeechAudioTest {
             colonClauses,
         )
     }
+
+    @Test fun splitsSpeedAcrossPlaybackAndSynthesisWithoutOverCompressingModel() {
+        val slow = SpeechAudio.splitSpeed(0.75f)
+        assertEquals(1.0f, slow.synthesisSpeed, 0.001f)
+        assertEquals(0.75f, slow.playbackSpeed, 0.001f)
+
+        val normal = SpeechAudio.splitSpeed(1.0f)
+        assertEquals(1.0f, normal.synthesisSpeed, 0.001f)
+        assertEquals(1.0f, normal.playbackSpeed, 0.001f)
+
+        val mediumFast = SpeechAudio.splitSpeed(1.5f)
+        assertEquals(1.0f, mediumFast.synthesisSpeed, 0.001f)
+        assertEquals(1.5f, mediumFast.playbackSpeed, 0.001f)
+
+        val doubleFast = SpeechAudio.splitSpeed(2.0f)
+        assertEquals(1.0f, doubleFast.synthesisSpeed, 0.001f)
+        assertEquals(2.0f, doubleFast.playbackSpeed, 0.001f)
+
+        val maxFast = SpeechAudio.splitSpeed(2.5f)
+        assertEquals(1.25f, maxFast.synthesisSpeed, 0.001f)
+        assertEquals(2.0f, maxFast.playbackSpeed, 0.001f)
+
+        val invalid = SpeechAudio.splitSpeed(Float.NaN)
+        assertEquals(1.0f, invalid.synthesisSpeed, 0.001f)
+        assertEquals(1.0f, invalid.playbackSpeed, 0.001f)
+
+        val clamped = SpeechAudio.splitSpeed(5.0f)
+        assertEquals(1.25f, clamped.synthesisSpeed, 0.001f)
+        assertEquals(2.0f, clamped.playbackSpeed, 0.001f)
+    }
 }

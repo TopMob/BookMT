@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -81,6 +82,7 @@ fun AppSettingsScreen(
     val holder = rememberSaveableStateHolder()
     BackHandler(page != SettingsPage.HOME) { pageName = SettingsPage.HOME.name }
     val context = LocalContext.current
+    val resources = LocalResources.current
     val snackbarHostState = remember { SnackbarHostState() }
 
     val exportMessage = stringResource(R.string.backup_exported)
@@ -114,7 +116,7 @@ fun AppSettingsScreen(
         viewModel.ttsEvents.collect { event ->
             when (event) {
                 is TtsModelEvent.Imported -> snackbarHostState.showSnackbar(
-                    context.getString(R.string.tts_model_imported, event.displayName),
+                    resources.getString(R.string.tts_model_imported, event.displayName),
                 )
                 TtsModelEvent.Deleted -> snackbarHostState.showSnackbar(ttsDeletedMessage)
                 is TtsModelEvent.Failed -> snackbarHostState.showSnackbar(

@@ -152,9 +152,9 @@ fun TtsPreferences(
     }
     CommittedPreferenceSlider(
         settings.ttsSpeed,
-        0.75f..1.5f,
+        ReaderSettings.MIN_TTS_SPEED..ReaderSettings.MAX_TTS_SPEED,
         { stringResource(R.string.tts_speed, it) },
-        steps = 14,
+        steps = 34,
     ) { value -> update { it.copy(ttsSpeed = value) } }
     CommittedPreferenceSlider(
         settings.ttsSentencePauseMs.toFloat(),

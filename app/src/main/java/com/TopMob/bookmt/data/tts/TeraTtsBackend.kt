@@ -1,23 +1,9 @@
 package com.TopMob.bookmt.data.tts
 
-import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
 import android.content.Context
-import com.TopMob.bookmt.domain.model.VoiceProfile
 import java.io.File
 import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-import java.nio.FloatBuffer
-import java.nio.LongBuffer
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.ceil
-import kotlin.math.cos
-import kotlin.math.ln
-import kotlin.math.roundToInt
-import kotlin.math.sqrt
-import kotlin.random.Random
 
 /**
  * Bundled offline TeraTTSv2 backend running directly on ONNX Runtime (`onnxruntime-android`)
@@ -64,7 +50,7 @@ class BundledTeraTtsBackend(
     companion object {
         const val SAMPLE_RATE = 44_100
         internal const val SAMPLES_PER_FRAME = 3_072
-        internal const val BASE_SPEED = 1.05f
+        internal const val BASE_SPEED = 1.0f
         internal const val GUIDANCE = 3.0f
         internal const val SEED = 1234L
         private const val CACHE_DIR_NAME = "tts_teratts_models"

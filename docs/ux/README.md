@@ -1,8 +1,6 @@
 # BookMT — comfort-first interface roadmap
 
 Status: **target specification; implementation in progress**. Date: 2026-10-18.
-First increment: [P0/P1 implementation report](IMPLEMENTATION_2026-10-18.md).
-Current increment: [library/settings and page navigation](IMPLEMENTATION_P2_2026-10-18.md).
 
 Latest owner revision (takes precedence over older reports): one shared app/reader
 theme, neutral graphite accents in Day/Night/Black, and forward screen turns starting
@@ -32,8 +30,6 @@ be owned by BookMT. Deliberate Android interactions are specified separately.
 4. [Reading screens and overlays](04-reader.md).
 5. [Speech and pronunciation](05-speech.md).
 6. [Implementation sequence and acceptance](06-delivery-and-qa.md).
-
-Design checks and handoff: [validation record](VALIDATION.md).
 
 Token JSON is authoritative for colors. The motion table is authoritative for
 durations. Screen specifications determine actions and state. If implementation

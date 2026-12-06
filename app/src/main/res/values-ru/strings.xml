@@ -4,25 +4,20 @@
 
     <!-- Bookshelf -->
     <string name="bookshelf_title">Моя библиотека</string>
-    <string name="bookshelf_empty">Пока нет книг. Нажмите +, чтобы импортировать книгу.</string>
     <string name="bookshelf_import">Импортировать книгу</string>
     <string name="bookshelf_search_hint">Поиск по названию или автору</string>
     <string name="action_grid_view">Сетка</string>
     <string name="action_list_view">Список</string>
     <string name="action_sort">Сортировка</string>
-    <string name="action_filter">Фильтр</string>
-    <string name="action_settings">Настройки</string>
     <string name="action_search">Поиск</string>
     <string name="action_more">Ещё</string>
 
     <!-- Book context menu (long-press) -->
     <string name="book_menu_info">О книге</string>
     <string name="book_menu_mark_read">Отметить как прочитанную</string>
-    <string name="book_menu_mark_unread">Отметить как непрочитанную</string>
     <string name="book_menu_select">Выбрать</string>
     <string name="book_menu_add_tag">Добавить тег</string>
     <string name="book_menu_delete">Удалить книгу</string>
-    <string name="book_info_title">О книге</string>
     <string name="book_info_author">Автор</string>
     <string name="book_info_format">Формат</string>
     <string name="book_info_progress">Прогресс</string>
@@ -80,15 +75,12 @@
     <string name="settings_theme_sepia">Сепия</string>
     <string name="settings_theme_night">Ночь</string>
     <string name="settings_theme_amoled">AMOLED</string>
-    <string name="settings_theme_custom">Своя</string>
     <string name="settings_mode_paged">Страницы</string>
     <string name="settings_mode_scroll">Свиток</string>
-    <string name="settings_backup">Резервная копия</string>
     <string name="settings_backup_desc">Сохраните книги, обложки, статистику, заметки и настройки в ZIP-архив. Восстановление заменяет текущую библиотеку и перезапускает приложение. Для старых архивов может понадобиться доступ к исходным файлам книг.</string>
     <string name="backup_export">Экспорт</string>
     <string name="backup_import">Импорт</string>
     <string name="backup_exported">Резервная копия создана</string>
-    <string name="backup_imported">Данные восстановлены. Перезапуск…</string>
     <string name="backup_failed">Не удалось выполнить операцию</string>
 
     <!-- Sort options -->
@@ -99,24 +91,16 @@
     <string name="sort_progress">Прогресс чтения</string>
 
     <!-- Reader -->
-    <string name="reader_loading">Загрузка книги…</string>
-    <string name="reader_settings">Настройки чтения</string>
     <string name="reader_notes_bookmarks">Заметки и закладки</string>
     <string name="reader_add_bookmark">Добавить закладку</string>
-    <string name="reader_add_note">Добавить заметку</string>
     <string name="reader_highlight">Выделить</string>
     <string name="reader_table_of_contents">Содержание</string>
     <string name="reader_play_tts">Озвучить</string>
     <string name="reader_stop_tts">Стоп</string>
-    <string name="reader_show_slider">Ползунок прогресса</string>
     <string name="reader_show_slider_desc">Показывать ползунок (выкл. = только номер страницы)</string>
     <string name="reader_page_indicator">Стр. %1$d / %2$d</string>
     <string name="action_previous">Предыдущая глава</string>
     <string name="action_next">Следующая глава</string>
-    <string name="reader_custom_font">Свой шрифт</string>
-    <string name="reader_custom_font_default">Встроенный шрифт</string>
-    <string name="reader_custom_font_pick">Выбрать шрифт…</string>
-    <string name="reader_custom_font_clear">Сбросить</string>
 
     <!-- Generic -->
     <string name="action_back">Назад</string>
@@ -137,8 +121,6 @@
     <string name="reader_image_unavailable">Иллюстрация недоступна</string>
     <string name="reader_position_warning">Некоторые старые отметки не удалось точно сопоставить с текстом. Проверьте их в списке закладок.</string>
     <string name="reader_open_error">Не удалось открыть содержимое книги</string>
-    <string name="voice_female">Женский · F1</string>
-    <string name="voice_male">Мужской · M1</string>
     <string name="backup_restore_rolled_back">Не удалось применить резервную копию. Прежняя библиотека сохранена; копия оставлена для повторной попытки.</string>
     <string name="book_details_not_found">Книга не найдена</string>
     <string name="notes_export_reselect">Выберите заметки для экспорта ещё раз</string>

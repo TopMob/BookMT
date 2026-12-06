@@ -73,6 +73,7 @@ class ReaderViewModel @Inject constructor(
     private var hasLoaded = false
     private val settingsReady = CompletableDeferred<Unit>()
     private var checkpointOnViewportUpdate = false
+    private var ignoreExitViewportOverwrite = false
 
     /** Wall-clock start of the current foreground reading session, or null when paused. */
     private var sessionStartMs: Long? = null
@@ -117,9 +118,16 @@ class ReaderViewModel @Inject constructor(
             if (ttsJob?.isActive == true && ttsState.status == TtsStatus.PLAYING) {
                 ttsState.currentSegment?.let { segment ->
                     val bounded = segment.startOffset.coerceIn(0, (_uiState.value.totalLength - 1).coerceAtLeast(0))
+                    readingPosition = bounded
                     _uiState.update { it.copy(currentOffset = bounded) }
                     if (lastListeningPosition != segment.startOffset) {
                         lastListeningPosition = segment.startOffset
+                        if (checkpointOnViewportUpdate) {
+                            val length = _uiState.value.totalLength
+                            ReaderExitWrites.enqueue(viewModelScope, bookId) { persistProgress(bounded, length) }
+                        } else {
+                            scheduleProgressSave()
+                        }
                         annotationAction {
                             val content = _uiState.value.content ?: return@annotationAction
                             bookRepository.saveListeningPosition(bookId, segment.startOffset,
@@ -186,7 +194,7 @@ class ReaderViewModel @Inject constructor(
         }
         val bounded = offset.coerceIn(0, (_uiState.value.totalLength - 1).coerceAtLeast(0))
         _uiState.update { it.copy(currentOffset = bounded) }
-        if (ttsJob?.isActive != true) {
+        if (ttsJob?.isActive != true && !ignoreExitViewportOverwrite) {
             readingPosition = bounded
             if (checkpointOnViewportUpdate) {
                 val length = _uiState.value.totalLength
@@ -282,6 +290,7 @@ class ReaderViewModel @Inject constructor(
     /** Called when the reader returns to the foreground; starts a new timing session. */
     fun onReadingResumed() {
         checkpointOnViewportUpdate = false
+        ignoreExitViewportOverwrite = false
         if (sessionStartMs == null) sessionStartMs = SystemClock.elapsedRealtime()
     }
 
@@ -290,6 +299,7 @@ class ReaderViewModel @Inject constructor(
         // Disposal can deliver the final viewport after ON_PAUSE or even onCleared.
         // Such a callback must flush directly, not launch a timer in a cancelled scope.
         checkpointOnViewportUpdate = true
+        ignoreExitViewportOverwrite = ignoreExitViewportOverwrite || ttsJob?.isActive == true || _uiState.value.tts.status.isActive
         _uiState.update { it.copy(autoPaging = false) }
         progressSaveJob?.cancel()
         val state = _uiState.value
@@ -494,6 +504,9 @@ class ReaderViewModel @Inject constructor(
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _uiState.update { it.copy(sleepTimerRemainingSec = null) }
+        if (ttsJob?.isActive == true && _uiState.value.content != null) {
+            scheduleProgressSave()
+        }
         ttsJob?.cancel()
         if (speechSession == readAloud.state.value.sessionId) readAloud.stop()
     }

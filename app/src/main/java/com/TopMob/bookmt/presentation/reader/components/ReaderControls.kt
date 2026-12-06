@@ -222,7 +222,7 @@ fun ReaderBottomBar(
                         val ttsActive = ttsStatus == TtsStatus.PLAYING || ttsStatus == TtsStatus.PAUSED || ttsStatus == TtsStatus.PREPARING
                         if (activeVoiceId != null && ttsStatus == TtsStatus.PLAYING) {
                             Text(
-                                text = com.TopMob.bookmt.data.tts.DefaultVoices.name(activeVoiceId, androidx.compose.ui.platform.LocalContext.current),
+                                text = com.TopMob.bookmt.data.tts.DefaultVoices.name(activeVoiceId),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.padding(end = 4.dp),

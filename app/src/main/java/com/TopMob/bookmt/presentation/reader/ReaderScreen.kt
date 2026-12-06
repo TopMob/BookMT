@@ -1,7 +1,6 @@
 package com.TopMob.bookmt.presentation.reader
 
 import android.content.Intent
-import android.view.KeyEvent
 import androidx.compose.material3.TextButton
 import com.TopMob.bookmt.presentation.reader.pdf.PdfReaderScreen
 import androidx.compose.ui.res.stringResource
@@ -11,7 +10,6 @@ import com.TopMob.bookmt.presentation.reader.components.ReaderSelection
 import com.TopMob.bookmt.presentation.reader.components.ReaderToolDialogs
 import com.TopMob.bookmt.presentation.reader.components.SelectionActionsDialog
 import com.TopMob.bookmt.presentation.reader.components.EditAnnotationDialog
-import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,16 +20,13 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,12 +35,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -354,7 +346,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                     val activeVoice = state.tts.activeVoiceId
                     if (activeVoice != null) {
                         Text(
-                            text = com.TopMob.bookmt.data.tts.DefaultVoices.name(activeVoice, context),
+                            text = com.TopMob.bookmt.data.tts.DefaultVoices.name(activeVoice),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.text,
                             modifier = Modifier.padding(start = 4.dp, end = 2.dp)

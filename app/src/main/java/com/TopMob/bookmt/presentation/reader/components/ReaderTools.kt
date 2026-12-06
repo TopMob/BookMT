@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.R
 import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.presentation.reader.*
-import com.TopMob.bookmt.presentation.settings.ReadingPreferences
 
 data class ReaderSelection(val page: ReaderPage, val range: TextRange)
 

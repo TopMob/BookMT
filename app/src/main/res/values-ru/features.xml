@@ -26,12 +26,10 @@
     <string name="reader_stop_auto">Остановить автоперелистывание</string>
     <string name="reader_share_notes">Экспортировать заметки / поделиться</string>
     <string name="reader_return">Вернуться к прежнему месту</string>
-    <string name="library_tools">Фильтры, коллекции и статистика</string>
     <string name="library_favorite">В избранное</string>
     <string name="library_unfavorite">Убрать из избранного</string>
     <string name="library_status">Статус чтения</string>
     <string name="library_collections">Коллекции (теги)</string>
-    <string name="library_collections_hint">Добавляйте теги в карточке книги или через групповое выделение. Книга должна содержать все выбранные теги.</string>
     <string name="library_all">Все</string>
     <string name="library_unread">Не начаты</string>
     <string name="library_reading">Читаю</string>
@@ -41,8 +39,6 @@
     <string name="library_statistics">Статистика чтения</string>
     <string name="library_stats_books">Книг: %1$d · Прочитано: %2$d · В процессе: %3$d</string>
     <string name="library_stats_time">Время чтения: %1$d ч %2$d мин</string>
-    <string name="library_stats_size">Размер файлов: %1$d МБ</string>
-    <string name="library_minutes">мин</string>
     <string name="library_reset_filters">Сбросить фильтры</string>
     <string name="library_import_progress">Импорт: %1$d / %2$d</string>
 </resources>

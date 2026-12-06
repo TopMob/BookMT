@@ -2,7 +2,6 @@ package com.TopMob.bookmt.presentation.settings
 
 import android.graphics.Typeface
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*

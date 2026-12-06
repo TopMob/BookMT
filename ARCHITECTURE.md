@@ -17,8 +17,8 @@ com.TopMob.bookmt
 ├── data/                  Implements domain contracts
 │   ├── local/             Room (entities, DAOs, DB, converters)
 │   ├── settings/          DataStore-backed ReaderSettings
-│   ├── parser/            TXT, Markdown, FB2 parsers + PDF placeholder + factory
-│   ├── tts/               OnnxTtsEngine (sherpa-onnx), TtsPlaybackService, HeuristicTextAnalyzer, DefaultVoices
+│   ├── parser/            TXT, Markdown, FB2/FB2.ZIP, EPUB parsers + PDF placeholder + factory
+│   ├── tts/               OnnxTtsEngine, TeraTtsBackend/RuAccent, TtsModelRegistry (sherpa-onnx), TtsPlaybackService, HeuristicTextAnalyzer, DefaultVoices
 │   ├── mapper/            Entity <-> domain
 │   └── repository/        Repository implementations
 └── presentation/         Jetpack Compose (Material 3)
@@ -40,18 +40,20 @@ com.TopMob.bookmt
   runs off the main thread via an injected `DispatcherProvider`.
 - **Reading surface:** `ReaderPaginator` slices chapter text into bounded-size pages at word
   boundaries, using Compose text measurement for the actual viewport and font. `HorizontalPager`
-  and `LazyColumn` compose visible pages. Parsing still loads the book into memory; very large
-  books need a disk-backed parser/cache. A single **absolute character offset**
-  addresses any position (progress, bookmarks, TTS cursor).
+  and `LazyColumn` compose visible pages, with optional Russian hyphenation. A single **absolute
+  character offset** addresses any position (progress, bookmarks, TTS cursor).
 - **Extensible parsing:** add a format by implementing `BookParser` and binding it `@IntoSet` in
-  `ParserModule`; `BookParserFactory` dispatches automatically. PDF uses a separate PdfRenderer screen.
-- **Offline neural TTS:** bundled Supertonic 3 INT8 via sherpa-onnx, Russian F1/M1.
-  `ReadAloudUseCase` lazily feeds bounded passages with absolute offsets. One passage
-  is synthesized ahead while `AudioTrack` plays; pause retains the session, completion
-  releases it. `TtsPlaybackService` owns the foreground notification, media session
-  and wake lock. The reader ViewModel owns the reading job; leaving the reader stops it. Events carry a book ID and session ID; reading and listening have separate anchors.
-  No Android system TTS, runtime downloads or Internet permission. The role-analysis
-  interface remains extensible, but the selected voice currently reads every role.
+  `ParserModule`; `BookParserFactory` dispatches automatically. FB2 supports `.fb2` and `.fb2.zip`
+  archives as well as series metadata (`series`, `seriesNumber`). PDF uses a separate PdfRenderer screen.
+- **Offline neural TTS:** bundled TeraTTSv2 + RUAccent (4 Russian voices: `ru_f1`, `ru_f2`, `ru_m1`,
+  `ru_m5`) running on ONNX Runtime, plus `TtsModelRegistry` supporting locally imported
+  `sherpa-onnx` archives (Piper/VITS, Kokoro, Supertonic). `ReadAloudUseCase` lazily feeds bounded
+  passages with absolute offsets and speaker roles for multi-voice dialogue playback, with warm
+  phrase skip cache and a sleep timer. One passage is synthesized ahead while `AudioTrack` plays;
+  pause retains the session, completion releases it. `TtsPlaybackService` owns the foreground
+  notification, media session and wake lock. The reader ViewModel owns the reading job; leaving
+  the reader stops it. Events carry a book ID and session ID; reading and listening have separate
+  anchors. No Android system TTS, runtime downloads or Internet permission.
   See [OFFLINE_TTS.md](docs/specs/OFFLINE_TTS.md) for model preparation, licensing and validation.
 
 ## Tech stack
@@ -59,7 +61,7 @@ com.TopMob.bookmt
 Kotlin 2.2 · Jetpack Compose (Material 3) · Hilt · Room (KSP) · DataStore · Coroutines/Flow ·
 Navigation-Compose · Coil · minSdk 24 / targetSdk 36.
 
-See [TECHNICAL_AUDIT.md](docs/audits/TECHNICAL_AUDIT.md) for fixes, validation and remaining limitations.
+See [PHONE_BENCHMARK_2026-12-04.md](docs/audits/PHONE_BENCHMARK_2026-12-04.md) for release baseline measurements on device.
 
 > The `ksp` version in `gradle/libs.versions.toml` must track the Kotlin version exactly; bump it if
 > a Gradle sync reports an unresolved KSP artifact.
@@ -70,7 +72,7 @@ The main path is `BookParser.parseTo` → `DiskBookCache.Writer` → `BookConten
 `ChapterCollection` backed by local blocks. `parse` retains the old canonical text for
 legacy anchor migration; it is not the normal reading path. `TextAnchors` captures
 source-relative locations plus context; `PositionMigration` updates old annotations
-and book positions in a Room transaction. Schema 3 preserves versions 1/2 through migrations.
+and book positions in a Room transaction. Schema 4 preserves versions 1/2/3 through non-destructive migrations (adding series metadata in v4).
 
 `ReaderPaginator` stores page boundaries instead of book-text copies. `ReaderContent`
 measures the requested block first, then fills the global index. `ReaderRichText`

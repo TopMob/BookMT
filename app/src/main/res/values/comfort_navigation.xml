@@ -23,8 +23,6 @@
     <string name="library_select_all">Select all results (%1$d)</string>
     <string name="library_show_count">Show books (%1$d)</string>
     <string name="library_searching">Searching…</string>
-    <string name="library_selected_book">Selected</string>
-    <string name="library_favorite_label">Favorite</string>
     <string name="library_search_clear">Clear search</string>
     <string name="library_collection_all">Books must match all selected collections.</string>
     <string name="book_open">Read book</string>

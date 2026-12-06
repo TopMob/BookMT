@@ -108,4 +108,11 @@ class ReaderSettingsCodecTest {
             stringPreferencesKey("last_light_theme") to "AMOLED_BLACK", stringPreferencesKey("last_dark_theme") to "DAY")
         assertEquals(AppearanceSettings(), prefs.toReaderSettings().appearance)
     }
+
+    @Test fun `tts speed up to 2_5x round trips and higher values clamp to max`() {
+        val prefs = mutablePreferencesOf()
+        prefs.writeReaderSettings(ReaderSettings(ttsSpeed = 2.25f))
+        assertEquals(2.25f, prefs.toReaderSettings().ttsSpeed, 0.001f)
+        assertEquals(ReaderSettings.MAX_TTS_SPEED, ReaderSettings(ttsSpeed = 3.5f).sanitized().ttsSpeed, 0.001f)
+    }
 }

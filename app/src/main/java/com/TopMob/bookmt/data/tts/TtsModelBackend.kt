@@ -9,8 +9,6 @@ import com.k2fsa.sherpa.onnx.OfflineTtsKokoroModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsSupertonicModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
-import java.io.File
-import java.io.FileOutputStream
 
 /** Supported offline TTS architectures. */
 enum class TtsModelKind {
@@ -51,82 +49,13 @@ interface TtsSynthesisSession {
 }
 
 /**
- * Abstraction over a concrete offline TTS model (Piper/VITS, Kokoro, Supertonic).
+ * Abstraction over a concrete offline TTS model (TeraTTSv2, Piper/VITS, Kokoro, Supertonic).
  * Swapping or importing a new model only requires providing another [TtsModelBackend]
  * without modifying [OnnxTtsEngine] playback, audio focus, or dialogue logic.
  */
 interface TtsModelBackend {
     val descriptor: TtsModelDescriptor
     fun createSession(context: Context): TtsSynthesisSession
-}
-
-/**
- * Bundled Russian Piper VITS pair (Irina female + Ruslan male) sharing one extracted `espeak-ng-data`.
- * Keeps up to 2 warm [OfflineTts] runtimes in memory so male/female dialogue switching takes ~0 ms.
- */
-class BundledPiperPairBackend(
-    private val assetDir: String = DefaultVoices.BUNDLED_ASSET_DIR,
-    private val numThreads: Int = 2,
-) : TtsModelBackend {
-
-    override val descriptor = TtsModelDescriptor(
-        id = DefaultVoices.BUNDLED_MODEL_ID,
-        displayName = "Piper RU (Ирина + Руслан)",
-        kind = TtsModelKind.PIPER_PAIR,
-        isBundled = true,
-        licenseAssetPath = "licenses/TTS-NOTICE.txt",
-        voices = listOf(DefaultVoices.female, DefaultVoices.male),
-    )
-
-    override fun createSession(context: Context): TtsSynthesisSession {
-        val espeakDir = ensureAssetDirExtracted(
-            context = context,
-            assetDir = "$assetDir/espeak-ng-data",
-            destDir = File(context.filesDir, ESPEAK_CACHE_DIR),
-            markerVersion = ESPEAK_MARKER_VERSION,
-        )
-        return MultiVoiceVitsSession(
-            context = context,
-            espeakDataDir = espeakDir.absolutePath,
-            lexiconPath = "",
-            useAssets = true,
-            numThreads = numThreads,
-        )
-    }
-
-    companion object {
-        private const val ESPEAK_CACHE_DIR = "tts_espeak_ng_data"
-        private const val ESPEAK_MARKER_VERSION = "piper-ru-v1"
-
-        fun createRuntime(
-            context: Context,
-            voice: VoiceProfile = DefaultVoices.female,
-            assetDir: String = DefaultVoices.BUNDLED_ASSET_DIR,
-            numThreads: Int = 2,
-        ): OfflineTts {
-            val espeakDir = ensureAssetDirExtracted(
-                context = context,
-                assetDir = "$assetDir/espeak-ng-data",
-                destDir = File(context.filesDir, ESPEAK_CACHE_DIR),
-                markerVersion = ESPEAK_MARKER_VERSION,
-            )
-            return OfflineTts(
-                context.assets,
-                OfflineTtsConfig(
-                    model = OfflineTtsModelConfig(
-                        vits = OfflineTtsVitsModelConfig(
-                            model = voice.modelAssetPath,
-                            lexicon = "",
-                            tokens = voice.tokensAssetPath,
-                            dataDir = espeakDir.absolutePath,
-                        ),
-                        numThreads = numThreads,
-                        provider = "cpu",
-                    ),
-                ),
-            )
-        }
-    }
 }
 
 /**
@@ -325,61 +254,4 @@ internal class SherpaCancelCallback(
     private val isCancelled: () -> Boolean,
 ) : (FloatArray) -> Int {
     override fun invoke(samples: FloatArray): Int = if (isCancelled()) 0 else 1
-}
-
-private val assetExtractLock = Any()
-
-/**
- * Extracts an asset directory (such as `espeak-ng-data`) once into [destDir] so native C++ code
- * using POSIX `fopen` can read it without duplicating large `.onnx` model weights.
- * Extraction is serialized and staged in a sibling temp directory for crash safety.
- */
-internal fun ensureAssetDirExtracted(
-    context: Context,
-    assetDir: String,
-    destDir: File,
-    markerVersion: String,
-): File = synchronized(assetExtractLock) {
-    val marker = File(destDir, ".ready")
-    if (marker.isFile && runCatching { marker.readText() }.getOrNull() == markerVersion) {
-        return@synchronized destDir
-    }
-    val parent = destDir.parentFile ?: context.filesDir
-    parent.mkdirs()
-    val staging = File(parent, "${destDir.name}.staging")
-    if (staging.exists()) staging.deleteRecursively()
-    staging.mkdirs()
-    try {
-        copyAssetTree(context, assetDir, staging)
-        File(staging, ".ready").writeText(markerVersion)
-        if (destDir.exists()) destDir.deleteRecursively()
-        if (!staging.renameTo(destDir)) {
-            destDir.mkdirs()
-            staging.copyRecursively(destDir, overwrite = true)
-            staging.deleteRecursively()
-        }
-    } catch (e: Throwable) {
-        staging.deleteRecursively()
-        throw e
-    }
-    destDir
-}
-
-private fun copyAssetTree(context: Context, assetPath: String, destDir: File) {
-    val entries = context.assets.list(assetPath) ?: return
-    for (entry in entries) {
-        val childAsset = "$assetPath/$entry"
-        val childEntries = context.assets.list(childAsset)
-        val outFile = File(destDir, entry)
-        if (childEntries != null && childEntries.isNotEmpty()) {
-            outFile.mkdirs()
-            copyAssetTree(context, childAsset, outFile)
-        } else {
-            context.assets.open(childAsset).use { input ->
-                FileOutputStream(outFile).use { output ->
-                    input.copyTo(output)
-                }
-            }
-        }
-    }
 }

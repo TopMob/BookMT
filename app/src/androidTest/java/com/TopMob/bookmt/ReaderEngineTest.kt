@@ -31,7 +31,7 @@ class ReaderEngineTest {
     private fun temp() = File(context.cacheDir, "reader-test-${UUID.randomUUID()}").apply { mkdirs() }
 
     @Test fun migrationsFromBothOldVersionsKeepBooksAndAnnotations() = runBlocking {
-        for (version in 1..2) {
+        for (version in 1..3) {
             val name = "reader-migration-${UUID.randomUUID()}.db"
             val file = context.getDatabasePath(name).apply { parentFile!!.mkdirs() }
             try {
@@ -51,10 +51,12 @@ class ReaderEngineTest {
                         put("id", 42); put("uri", "file:///legacy.fb2"); put("title", "Старая книга"); put("format", "FB2")
                         put("progress_percent", 1f); put("last_read_position", 77); put("last_read_timestamp", 100L); put("added_timestamp", 50L); put("tags", "")
                         if (version >= 2) { put("file_size", 200L); put("total_reading_time_ms", 9000L) }
+                        if (version >= 3) { put("completed", 1); put("listening_position", 55); put("content_revision", 2) }
                     })
                     db.insertOrThrow("bookmarks", null, ContentValues().apply {
                         put("id", 99); put("book_id", 42); put("type", "HIGHLIGHT"); put("position", 77); put("end_position", 88)
                         put("text_snippet", "Не потерять"); put("note", "Старая заметка"); put("timestamp", 100L)
+                        if (version >= 3) { put("content_revision", 2) }
                     })
                     db.version = version
                 }
@@ -62,7 +64,10 @@ class ReaderEngineTest {
                     .addMigrations(BookMTDatabase.MIGRATION_1_2, BookMTDatabase.MIGRATION_2_3, BookMTDatabase.MIGRATION_3_4).build()
                 try {
                     val book = db.bookDao().getById(42)!!
-                    assertEquals(77, book.lastReadPosition); assertTrue(book.completed); assertEquals(1, book.contentRevision)
+                    assertEquals(77, book.lastReadPosition); assertTrue(book.completed)
+                    assertEquals(if (version >= 3) 2 else 1, book.contentRevision)
+                    assertNull(book.series); assertNull(book.seriesNumber)
+                    if (version >= 3) assertEquals(55, book.listeningPosition)
                     val mark = db.bookmarkDao().getForBook(42).single()
                     assertEquals(99L, mark.id); assertEquals("Старая заметка", mark.note); assertEquals(88, mark.endPosition)
                     db.bookDao().updateProgress(42, .2f, 20, 200)

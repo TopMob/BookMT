@@ -40,7 +40,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Manages the bundled Piper RU voice pair and locally imported offline TTS model archives
+ * Manages the bundled TeraTTSv2 voices and locally imported offline TTS model archives
  * (`.zip`, `.tar.bz2`, `.tbz2`, `.tar.gz`, `.tgz`, `.tar`) stored under `filesDir/tts_models/`.
  */
 @Singleton
