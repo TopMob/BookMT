@@ -1,5 +1,9 @@
 package com.TopMob.bookmt.presentation.bookshelf.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -68,8 +72,12 @@ fun BookListItem(book: Book, onClick: () -> Unit, onLongClick: () -> Unit,
 private fun BookStatus(book: Book) {
     Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if ("Favorites" in book.tags) Icon(Icons.Filled.Favorite, stringResource(R.string.favorites), Modifier.size(16.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        val motion = com.TopMob.bookmt.presentation.theme.LocalComfortMotion.current
+        AnimatedVisibility("Favorites" in book.tags, enter = fadeIn(tween(motion.duration(100))),
+            exit = fadeOut(tween(motion.duration(100)))) {
+            Icon(Icons.Filled.Favorite, stringResource(R.string.favorites), Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.primary)
+        }
         Text(if (book.isFinished) stringResource(R.string.library_finished) else stringResource(R.string.library_progress_label, book.progressPercent),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }

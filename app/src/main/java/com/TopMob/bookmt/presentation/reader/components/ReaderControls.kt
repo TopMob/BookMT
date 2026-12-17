@@ -18,6 +18,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -91,7 +92,7 @@ fun ReaderTopBar(
                 }
                 IconButton(onClick = onOpenNotes) {
                     Icon(
-                        Icons.Filled.Bookmark,
+                        Icons.Filled.Bookmarks,
                         contentDescription = stringResource(R.string.reader_notes_bookmarks),
                     )
                 }
@@ -207,11 +208,20 @@ fun ReaderBottomBar(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = onAddBookmark) {
-                        Icon(
-                            if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = stringResource(if (bookmarked) R.string.mark_details else R.string.reader_add_bookmark),
-                        )
+                    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+                    IconButton(onClick = {
+                        if (!bookmarked) haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
+                        onAddBookmark()
+                    }) {
+                        androidx.compose.animation.Crossfade(bookmarked,
+                            animationSpec = androidx.compose.animation.core.tween(motion.duration(100)),
+                            label = "Bookmark state") { marked ->
+                            Icon(
+                                if (marked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                contentDescription = stringResource(if (marked) R.string.mark_details else R.string.reader_add_bookmark),
+                                tint = if (marked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {

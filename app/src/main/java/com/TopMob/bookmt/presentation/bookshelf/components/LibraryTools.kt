@@ -33,6 +33,7 @@ fun LibraryFiltersDialog(state: BookshelfUiState, onApply: (BookQuery) -> Unit, 
         (state.allBooks.map { it.format } + listOfNotNull(state.query.format))
             .filter { it != BookFormat.UNKNOWN }.distinct().sortedBy { it.name }
     }
+    val motion = com.TopMob.bookmt.presentation.theme.LocalComfortMotion.current
     var showFormats by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(draft.format != null) }
     val effective = draft.copy(searchQuery = state.query.searchQuery)
     val count by produceState<Int?>(null, state.allBooks, effective) {
@@ -56,10 +57,20 @@ fun LibraryFiltersDialog(state: BookshelfUiState, onApply: (BookQuery) -> Unit, 
                         draft.format?.let { Text(" · " + it.name) }
                         Icon(if (showFormats) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
                     }
-                    if (showFormats) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        (listOf(null) + formats).forEach { format ->
-                            FilterChip(format == draft.format, { draft = draft.copy(format = format) },
-                                label = { Text(format?.name ?: stringResource(R.string.library_all)) })
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFormats,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(motion.duration(120))) +
+                            if (motion.spatial) androidx.compose.animation.expandVertically(androidx.compose.animation.core.tween(160))
+                            else androidx.compose.animation.EnterTransition.None,
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(motion.duration(100))) +
+                            if (motion.spatial) androidx.compose.animation.shrinkVertically(androidx.compose.animation.core.tween(120))
+                            else androidx.compose.animation.ExitTransition.None,
+                    ) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            (listOf(null) + formats).forEach { format ->
+                                FilterChip(format == draft.format, { draft = draft.copy(format = format) },
+                                    label = { Text(format?.name ?: stringResource(R.string.library_all)) })
+                            }
                         }
                     }
                 }

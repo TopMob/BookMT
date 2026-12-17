@@ -44,6 +44,7 @@ fun BookshelfScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val progress by viewModel.importProgress.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
     var contextMenuBook by remember { mutableStateOf<Book?>(null) }
     var pendingDeleteBook by remember { mutableStateOf<Book?>(null) }
     var selectedIds by androidx.compose.runtime.saveable.rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<Set<Long>, Long>(save = { it.toList() }, restore = { it.toSet() })) { mutableStateOf<Set<Long>>(emptySet()) }
@@ -81,7 +82,12 @@ fun BookshelfScreen(
         BookContextSheet(
             book = book,
             onRead = { contextMenuBook = null; onBookClick(book.id) },
-            onFavorite = { viewModel.onToggleFavorite(book); contextMenuBook = null },
+            onFavorite = {
+                haptics.performHapticFeedback(if ("Favorites" in book.tags) androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOff
+                    else androidx.compose.ui.hapticfeedback.HapticFeedbackType.ToggleOn)
+                viewModel.onToggleFavorite(book)
+                contextMenuBook = null
+            },
             onOpenDetails = {
                 contextMenuBook = null
                 onOpenDetails(book.id)

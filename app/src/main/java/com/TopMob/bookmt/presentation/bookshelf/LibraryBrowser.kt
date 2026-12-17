@@ -14,6 +14,10 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import com.TopMob.bookmt.presentation.theme.LocalComfortMotion
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -51,6 +55,17 @@ fun LibraryBrowser(state: BookshelfUiState, callbacks: LibraryCallbacks, snackba
     var filters by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(false) }
     var view by remember { mutableStateOf(false) }
+    val motion = LocalComfortMotion.current
+    val change = remember { Animatable(1f) }
+    var previousLayout by remember { mutableStateOf(Triple(state.viewMode, searching, selectedIds.isNotEmpty())) }
+    val layout = Triple(state.viewMode, searching, selectedIds.isNotEmpty())
+    LaunchedEffect(layout, motion) {
+        if (previousLayout != layout) {
+            previousLayout = layout
+            if (motion.duration(100) > 0) change.snapTo(0.55f)
+        }
+        if (change.value < 1f) change.animateTo(1f, tween(motion.duration(100)))
+    }
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
@@ -114,7 +129,7 @@ fun LibraryBrowser(state: BookshelfUiState, callbacks: LibraryCallbacks, snackba
                 selected = false, onClick = { scope.launch { drawer.snapTo(DrawerValue.Closed); callbacks.settings() } })
         }
     }) {
-        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
+        Scaffold(modifier = Modifier.graphicsLayer { alpha = change.value }, snackbarHost = { SnackbarHost(snackbar) }, topBar = {
             if (selected) selectionBar()
             else if (searching) {
                 val focus = remember { FocusRequester() }
