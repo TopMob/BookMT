@@ -312,12 +312,7 @@ fun AppSettingsScreen(
                         }
                     }
                     SettingsPage.STATISTICS -> LibraryStatistics(summary)
-                    SettingsPage.ABOUT -> Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text("BookMT", style = MaterialTheme.typography.titleLarge)
-                        Text(stringResource(R.string.settings_version, com.TopMob.bookmt.BuildConfig.VERSION_NAME))
-                        Text(stringResource(R.string.settings_offline_description), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        TextButton(onClick = { license = true }) { Text(stringResource(R.string.tts_license)) }
-                    }
+                    SettingsPage.ABOUT -> AboutBookMT { license = true }
                 }
             }
         }

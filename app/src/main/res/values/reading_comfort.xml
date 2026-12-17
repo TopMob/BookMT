@@ -14,4 +14,7 @@
     <string name="auto_follow_lines">Highlight each line during automatic paging</string>
     <string name="auto_start">Start</string>
     <string name="auto_stop_voice">Stop speech and start</string>
+    <string name="about_description">Read and listen to books. Save quotes and notes.</string>
+    <string name="about_formats">EPUB · FB2 · PDF · TXT · Markdown</string>
+    <string name="about_author">Created by Ivan Minyaev</string>
 </resources>

@@ -14,4 +14,7 @@
     <string name="auto_follow_lines">Подсвечивать строки при автоперелистывании</string>
     <string name="auto_start">Начать</string>
     <string name="auto_stop_voice">Остановить озвучку и начать</string>
+    <string name="about_description">Читайте и слушайте книги. Сохраняйте цитаты и заметки.</string>
+    <string name="about_formats">EPUB · FB2 · PDF · TXT · Markdown</string>
+    <string name="about_author">Создатель — Иван Миняев</string>
 </resources>

@@ -8,10 +8,8 @@
     <string name="settings_speech_summary">Local voices, speed and pauses</string>
     <string name="settings_files_summary">Local backup, offline copies and statistics</string>
     <string name="settings_language_summary">System language, Russian or English</string>
-    <string name="settings_about_summary">Version and local voice license</string>
+    <string name="settings_about_summary">Formats, creator and voice license</string>
     <string name="settings_screen_controls">Screen and controls</string>
-    <string name="settings_offline_description">Reading and speech work locally. No accounts or automatic uploads.</string>
-    <string name="settings_version">Version %1$s</string>
     <string name="settings_serif">Serif</string>
     <string name="settings_sans">Sans serif</string>
     <string name="settings_mono">Monospace</string>

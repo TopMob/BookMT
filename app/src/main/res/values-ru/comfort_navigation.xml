@@ -8,10 +8,8 @@
     <string name="settings_speech_summary">Локальные голоса, скорость и паузы</string>
     <string name="settings_files_summary">Локальные копии, резервный ZIP и статистика</string>
     <string name="settings_language_summary">Язык системы, русский или английский</string>
-    <string name="settings_about_summary">Версия и лицензия встроенных голосов</string>
+    <string name="settings_about_summary">Форматы, создатель и лицензия голосов</string>
     <string name="settings_screen_controls">Экран и управление</string>
-    <string name="settings_offline_description">Чтение и озвучка работают локально. Без аккаунтов и автоматической отправки данных.</string>
-    <string name="settings_version">Версия %1$s</string>
     <string name="settings_serif">С засечками</string>
     <string name="settings_sans">Без засечек</string>
     <string name="settings_mono">Моноширинный</string>
