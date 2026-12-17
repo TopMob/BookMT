@@ -9,6 +9,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -26,6 +29,11 @@ import kotlinx.coroutines.withContext
 fun LibraryFiltersDialog(state: BookshelfUiState, onApply: (BookQuery) -> Unit, onDismiss: () -> Unit) {
     var draft by remember { mutableStateOf(state.query) }
     var tagSearch by remember { mutableStateOf("") }
+    val formats = remember(state.allBooks, state.query.format) {
+        (state.allBooks.map { it.format } + listOfNotNull(state.query.format))
+            .filter { it != BookFormat.UNKNOWN }.distinct().sortedBy { it.name }
+    }
+    var showFormats by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(draft.format != null) }
     val effective = draft.copy(searchQuery = state.query.searchQuery)
     val count by produceState<Int?>(null, state.allBooks, effective) {
         value = null
@@ -42,10 +50,17 @@ fun LibraryFiltersDialog(state: BookshelfUiState, onApply: (BookQuery) -> Unit, 
                 }
                 FilterChip("Favorites" in draft.tags, { draft = draft.copy(tags = if ("Favorites" in draft.tags) draft.tags - "Favorites" else draft.tags + "Favorites") },
                     label = { Text(stringResource(R.string.favorites)) })
-                Text(stringResource(R.string.book_info_format), style = MaterialTheme.typography.titleSmall)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    (listOf(null) + BookFormat.entries.filter { it != BookFormat.UNKNOWN }).forEach { format ->
-                        FilterChip(format == draft.format, { draft = draft.copy(format = format) }, label = { Text(format?.name ?: stringResource(R.string.library_all)) })
+                if (formats.size > 1 || state.query.format != null) {
+                    TextButton(onClick = { showFormats = !showFormats }) {
+                        Text(stringResource(R.string.book_info_format))
+                        draft.format?.let { Text(" · " + it.name) }
+                        Icon(if (showFormats) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
+                    }
+                    if (showFormats) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        (listOf(null) + formats).forEach { format ->
+                            FilterChip(format == draft.format, { draft = draft.copy(format = format) },
+                                label = { Text(format?.name ?: stringResource(R.string.library_all)) })
+                        }
                     }
                 }
                 Text(stringResource(R.string.library_collections), style = MaterialTheme.typography.titleSmall)

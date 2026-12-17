@@ -85,8 +85,8 @@ fun LibraryBrowser(state: BookshelfUiState, callbacks: LibraryCallbacks, snackba
     LaunchedEffect(state.viewMode, state.isLoading) {
         if (state.isLoading) return@LaunchedEffect
         if (oldView != state.viewMode.name) {
-            if (state.viewMode == BookshelfViewMode.GRID) grid.scrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
-            else list.scrollToItem(grid.firstVisibleItemIndex, grid.firstVisibleItemScrollOffset)
+            if (state.viewMode == BookshelfViewMode.GRID) grid.scrollToItem(list.firstVisibleItemIndex, if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else 0)
+            else list.scrollToItem(grid.firstVisibleItemIndex, if (grid.firstVisibleItemIndex == 0) grid.firstVisibleItemScrollOffset else 0)
             oldView = state.viewMode.name
         }
     }
@@ -102,7 +102,7 @@ fun LibraryBrowser(state: BookshelfUiState, callbacks: LibraryCallbacks, snackba
     val density = LocalDensity.current
     var fabHeight by remember { mutableIntStateOf(0) }
     val bottom = with(density) { fabHeight.toDp() } + 32.dp
-    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = false, drawerContent = {
+    ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen || (!searching && !selected && !filters && !sort && !view && !more), drawerContent = {
         ModalDrawerSheet(modifier = Modifier.widthIn(max = 320.dp)) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(20.dp))
             HorizontalDivider()

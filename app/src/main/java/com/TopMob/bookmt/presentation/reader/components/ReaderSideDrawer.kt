@@ -6,6 +6,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -33,9 +39,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -58,6 +61,8 @@ fun ReaderSideDrawer(
     content: @Composable () -> Unit,
 ) {
     val motion = com.TopMob.bookmt.presentation.theme.LocalComfortMotion.current
+    val safeLeft = WindowInsets.systemGestures.getLeft(LocalDensity.current, androidx.compose.ui.unit.LayoutDirection.Ltr)
+    val dismiss by rememberUpdatedState(onDismiss)
     val palette = com.TopMob.bookmt.presentation.theme.LocalComfortPalette.current
     Box(modifier = Modifier.fillMaxSize()) {
         // Scrim
@@ -81,12 +86,36 @@ fun ReaderSideDrawer(
                 if (motion.spatial) slideOutHorizontally(androidx.compose.animation.core.tween(160, easing = com.TopMob.bookmt.presentation.theme.ComfortMotion.ExitEase)) { -it } else androidx.compose.animation.ExitTransition.None,
             modifier = Modifier.align(Alignment.CenterStart),
         ) {
+            var drag by remember { mutableFloatStateOf(0f) }
+            var tracking by remember { mutableStateOf(false) }
+            val offset by androidx.compose.animation.core.animateFloatAsState(
+                drag, androidx.compose.animation.core.tween(if (tracking || !motion.spatial) 0 else 120),
+                label = "Drawer release",
+            )
             Surface(
                 tonalElevation = 0.dp,
                 modifier = Modifier
                     .fillMaxHeight()
                     .fillMaxWidth(0.9f).widthIn(max = 320.dp)
-                    .windowInsetsPadding(WindowInsets.systemBars),
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .graphicsLayer { translationX = if (tracking) drag else offset }
+                    .pointerInput(safeLeft, visible) {
+                        if (!visible) return@pointerInput
+                        detectHorizontalDragGestures(
+                            onDragStart = { tracking = it.x >= safeLeft },
+                            onDragCancel = { tracking = false; drag = 0f },
+                            onDragEnd = {
+                                if (tracking && drag < -size.width * 0.22f) dismiss()
+                                else drag = 0f
+                                tracking = false
+                            },
+                        ) { change, delta ->
+                            if (tracking) {
+                                change.consume()
+                                drag = (drag + delta).coerceIn(-size.width.toFloat(), 0f)
+                            }
+                        }
+                    },
             ) {
                 content()
             }
