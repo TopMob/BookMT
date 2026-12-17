@@ -568,6 +568,7 @@ private fun ReaderSurface(
             horizontalPadding = state.settings.horizontalMarginDp,
             verticalPadding = state.settings.verticalMarginDp,
             mode = state.settings.readingMode,
+            pageEffect = state.settings.pageEffect,
             currentOffset = state.currentOffset,
             navigationVersion = state.navigationVersion,
             onRegisterTurn = onRegisterTurn,

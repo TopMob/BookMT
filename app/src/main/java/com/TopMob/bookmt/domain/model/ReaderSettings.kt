@@ -38,6 +38,7 @@ data class ReaderSettings(
     val hyphenation: Boolean = true,
     val ttsSentencePauseMs: Int = 220,
     val ttsParagraphPauseMs: Int = 550,
+    val pageEffect: PageEffect = PageEffect.PAPER,
     val appearance: AppearanceSettings = AppearanceSettings(),
 ) {
     companion object {
@@ -75,6 +76,8 @@ enum class ReaderOrientation { SYSTEM, PORTRAIT, LANDSCAPE }
 enum class ReaderFontFamily { SERIF, SANS_SERIF, MONOSPACE, SYSTEM }
 
 enum class ReaderTextAlignment { START, JUSTIFY, CENTER }
+
+enum class PageEffect { PAPER, SLIDE, INSTANT }
 
 enum class ReadingMode {
     /** Discrete pages flipped via tap zones / swipes. */

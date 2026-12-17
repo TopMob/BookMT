@@ -7,4 +7,8 @@
     <string name="switch_palette">Переключить тему</string>
     <string name="share_book_marks">Поделиться отметками</string>
     <string name="share_failed">Не удалось поделиться. Попробуйте сохранить отметки в TXT.</string>
+    <string name="page_effect">Перелистывание страниц</string>
+    <string name="page_paper">Бумажная страница</string>
+    <string name="page_slide">Сдвиг</string>
+    <string name="page_instant">Без анимации</string>
 </resources>

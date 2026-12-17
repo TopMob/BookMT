@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.R
+import com.TopMob.bookmt.domain.model.PageEffect
 import com.TopMob.bookmt.domain.model.ReaderOrientation
 import com.TopMob.bookmt.domain.model.ReaderSettings
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +65,13 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
             finally { importing = false }
         }
     }
+    ComfortChoiceRow(stringResource(R.string.page_effect), settings.pageEffect, PageEffect.entries,
+        label = { effect -> stringResource(when (effect) {
+            PageEffect.PAPER -> R.string.page_paper
+            PageEffect.SLIDE -> R.string.page_slide
+            PageEffect.INSTANT -> R.string.page_instant
+        }) },
+        onSelect = { value -> update { it.copy(pageEffect = value) } })
     Column(Modifier.padding(horizontal = 20.dp)) {
         Text(stringResource(R.string.settings_screen_controls), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(vertical = 16.dp))
         PreferenceToggle(stringResource(R.string.reader_book_formatting), settings.bookFormatting) { value -> update { it.copy(bookFormatting = value) } }

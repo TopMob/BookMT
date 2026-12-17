@@ -7,4 +7,8 @@
     <string name="switch_palette">Switch theme</string>
     <string name="share_book_marks">Share marks</string>
     <string name="share_failed">Unable to share. Try saving the marks as TXT.</string>
+    <string name="page_effect">Page turn</string>
+    <string name="page_paper">Paper</string>
+    <string name="page_slide">Slide</string>
+    <string name="page_instant">Instant</string>
 </resources>

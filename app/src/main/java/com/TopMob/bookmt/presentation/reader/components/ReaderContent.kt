@@ -9,6 +9,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -53,6 +58,7 @@ fun ReaderContent(
     formatting: Boolean = true, spokenSegment: TextSegment? = null,
     onContentError: (Throwable) -> Unit = {}, onRebuildCache: () -> Unit = {},
     prioritizeAudio: Boolean = false,
+    pageEffect: PageEffect = PageEffect.PAPER,
     onRegisterLineScroll: (((Int) -> Unit)?) -> Unit = {},
 ) {
     val motion = com.TopMob.bookmt.presentation.theme.LocalComfortMotion.current
@@ -151,6 +157,9 @@ fun ReaderContent(
             val start = remember { latestOffset }
             val initialPage = remember { ReaderPaginator.pageIndexForOffset(displayedPages, start) }
             val pager = rememberPagerState(initialPage = initialPage, pageCount = { displayedPages.size })
+            val animateTurn = motion.spatial && pageEffect != PageEffect.INSTANT
+            val paper = animateTurn && pageEffect == PageEffect.PAPER
+            var touchHeight by remember { mutableFloatStateOf(0.5f) }
             val list = rememberLazyListState(initialFirstVisibleItemIndex = initialPage)
             val scope = rememberCoroutineScope()
             var restoredVersion by remember { mutableStateOf<Long?>(null) }
@@ -229,7 +238,7 @@ fun ReaderContent(
                         pager.currentPage - maxAdvance,
                         pager.currentPage + maxAdvance
                     ).coerceIn(0, displayedPages.lastIndex)
-                    if (motion.spatial) pager.animateScrollToPage(target, animationSpec = tween(160)) else pager.scrollToPage(target)
+                    if (animateTurn) pager.animateScrollToPage(target, animationSpec = tween(160)) else pager.scrollToPage(target)
                 }
             }
 
@@ -318,7 +327,7 @@ fun ReaderContent(
 
                 if (mode == ReadingMode.PAGED) {
                     if (targetIndex != pager.currentPage) {
-                        if (motion.spatial && kotlin.math.abs(targetIndex - pager.currentPage) <= 1) {
+                        if (animateTurn && kotlin.math.abs(targetIndex - pager.currentPage) <= 1) {
                             pager.animateScrollToPage(targetIndex, animationSpec = tween(160))
                         } else {
                             pager.scrollToPage(targetIndex)
@@ -368,7 +377,15 @@ fun ReaderContent(
                 state = pager,
                 beyondViewportPageCount = 1,
                 userScrollEnabled = ready,
-                modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f),
+                flingBehavior = PagerDefaults.flingBehavior(pager,
+                    snapAnimationSpec = tween(if (animateTurn) 160 else 0)),
+                modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f)
+                    .pointerInput(paper) {
+                        if (paper) awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            touchHeight = (down.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        }
+                    },
             ) { index ->
                 val page = displayedPages.getOrNull(index) ?: return@HorizontalPager
                 val onPageLayout: (TextLayoutResult?) -> Unit = remember(page.startOffset, layouts) {
@@ -377,7 +394,9 @@ fun ReaderContent(
                     }
                 }
                 ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap,
-                    Modifier.fillMaxSize().padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp),
+                    Modifier.fillMaxSize()
+                        .then(if (paper) Modifier.paperTurn(pager, index, colors.background) { touchHeight } else Modifier)
+                        .padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp),
                     formatting, height, onLinkClick, onImageClick, pageError, spokenSegment,
                     colors.ttsHighlight, onPageLayout)
             } else LazyColumn(state = list, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f),
