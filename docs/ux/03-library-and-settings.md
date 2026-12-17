@@ -56,7 +56,7 @@ scroll restoration after opening and after orientation; repeated tap opens once.
 Entries in order: Library, Marks, Settings. Width min(320dp, windowWidth−56dp),
 opaque themed surface, selected row + icon. Favorites and Collections are library
 filters, not duplicate navigation destinations. No profile header, account, online
-store, badges or dashboard. Title BookMT 22sp; optional version only in About.
+store, badges or dashboard. Title BookMT 22sp; omit version text.
 M07; outside tap/Back closes. Select destination on release, close/navigate as one
 transition, avoiding drawer-then-screen double travel. Drawer swipe only from
 allowed app area; never override OS Back region. Keyboard/TalkBack focus trapped
@@ -77,7 +77,7 @@ search retains query and retry; an old result list must be labeled as old or hid
 ## L04 — Filters, sorting, view and collections
 
 “Все книги” opens a BookMT bottom sheet: status (All/Unread/Reading/Finished),
-Favorites toggle, Format, Collections. Multi-collection selection is intersection;
+Favorites toggle, Collections, collapsible Format when multiple formats exist or a format is active. Multi-collection selection is intersection;
 say “Книги со всеми выбранными коллекциями”. Use wrapping chips or a searchable
 list, not dozens of horizontally hidden tags. Changes are draft until “Показать
 N книг”; Reset resets draft; Back/outside drops uncommitted changes. Count updates
@@ -183,7 +183,7 @@ P4 may replace confirmation for single mark with real 8s Undo, preserving ID and
 original contents transactionally; bulk delete still confirms.
 
 Export menu distinguishes “Сохранить TXT…” and “Поделиться…”. Snapshot current
-filtered selection before launching picker; label scope “Экспортировать N отметок”.
+filtered selection and confirm count before sharing or launching picker; label scope “Экспортировать N отметок”.
 No content when zero; show reason. Blank list vs no search matches have distinct
 messages. Failed/missing anchor offers book opening and warning, not silent wrong
 position. Reuse the same editor/item components inside reader and globally.
@@ -202,7 +202,7 @@ Android locale. All UI copy/resources bilingual, no hardcoded English error leak
 from exception. Book content stays in its original language. Numbers/dates respect
 locale; decimal text fields accept locale input and normalize for persistence.
 
-About: version/build, “Работает без интернета”, local licenses, optional manual
+About shows supported formats, features, the TopMob signature and local licenses. Optional manual
 diagnostic export entry when implemented. No feedback nag, rate-us prompt or link
 that silently opens browser. Diagnostics must preview what will be saved; default
 excludes book text and private annotations.

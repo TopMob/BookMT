@@ -4,7 +4,7 @@ Status: **target specification; implementation in progress**. Date: 2026-10-18.
 
 Latest owner revision (takes precedence over older reports): one shared app/reader
 theme, neutral graphite accents in Day/Night/Black, and forward screen turns starting
-at the first not-fully-visible line. Separate reader theme controls are removed.
+at the first not-fully-visible line. The shared theme shortcut lives in More. See [future ideas](FUTURE_IDEAS.md).
 Inspected baseline: `192239150dc1ea89014b97fe35d0b2d8e6a8cf88`.
 Audience: the implementation agent and the owner. Product decisions below come from
 the owner's instructions in this conversation. They supersede conflicting UX proposals
@@ -62,7 +62,7 @@ in the delivery roadmap: a UI must not pretend an unavailable capability works.
 | Library navigation | Bottom tabs for every destination | Permanent space and multiple competing entry points | Library is home; one drawer for Library, Marks, Settings; statistics inside Settings |
 | Quick reading | Floating continue button | Covers books; ambiguous play icon | Inline continue card with book title and book icon |
 | First reader controls | All chrome hidden | New user cannot discover controls | Controls visible on entry; hide on deliberate center tap; no timed disappearance |
-| Text animation | Paper curl / zoom from cover | Visual noise, frame cost, delay | Instant page changes by default; optional short slide |
+| Text animation | Animating the whole book | Frame cost and delay | Finger-driven paper fold for text pages by default, slide or instant alternatives |
 | Settings | One enormous dialog | Scrolling, hidden options, cramped preview | Categorized settings plus a compact reader appearance sheet |
 | Theme shortcut | Cycle through all themes | Cannot predict next color; flashes bright at night | Toggle between remembered light/dark choices; explicit palette in Appearance |
 | Deletion | Swipe-to-delete | Accidental loss, conflicts with navigation | Explicit menu and one confirmation; reversible marks use Undo only after backend supports it |

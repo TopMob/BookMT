@@ -68,3 +68,6 @@ obj/
 __pycache__/
 *.pyc
 
+# Project-local Impeccable installation
+.agents/skills/impeccable/
+

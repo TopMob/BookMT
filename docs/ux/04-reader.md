@@ -50,11 +50,9 @@ Bookmarks top action adds a bookmark at the actually visible reading anchor and
 changes to selected state M02. If already bookmarked, tap opens bookmark details
 with explicit Delete; do not silently remove a mark with a casual second tap.
 
-More order: Marks, Go to, Return to previous place (when available), Auto-page,
-Reading controls. Export lives in Marks, not a generic reader menu. Quick theme
-toggle lives in Appearance's first row with remembered light/dark names; never
-cycles unknown palettes. Avoid duplicate Settings entry showing entire application
-settings while reader is open. Keep frequently used actions within two taps.
+More includes search, settings, go to, automatic paging, the shared theme shortcut,
+sharing this book's marks after count confirmation and return when available.
+The theme action recalls the last light or dark palette.
 
 Top title ellipsizes; Contents sheet shows full current chapter; full book title
 in header there. Long-press title does not unexpectedly invoke Android text actions.
@@ -66,7 +64,7 @@ search/selection/editor use the explicit Back stack in document 02.
 
 ## R03 — Page and scroll behavior
 
-Default page animation None; optional Slide M16 in Reading → Pages. Manual swipe
+Default text page animation Paper, optional Slide or None M16 in Reading → Pages. Manual swipe
 M17 follows pointer using at most current + adjacent prepared pages, no bitmap
 capture of whole chapter. If adjacent text is unavailable, keep current readable
 page and a small loading indicator; don't animate into empty white space. Touch
@@ -244,7 +242,8 @@ toolbars, release only on stop with anchor preservation. Never resize for each
 status change. Full tools can replace compact controls in the same area. If too
 short for usable text, use dedicated speech panel while retaining text anchor.
 
-Automatic paging: explicit start panel with interval, Start/Cancel. During run small
+Automatic paging highlights visible nonblank lines by default, weighted by text length.
+Offer a switch to disable highlighting. Use an explicit start panel with interval, Start/Cancel. During run small
 Stop action in reserved status/footer space; no ticking countdown over paragraphs.
 Opening controls/selection pauses its clock; resume after full interval, per S03.
 TTS and auto-page mutually exclusive: starting TTS stops auto-page; starting auto-page

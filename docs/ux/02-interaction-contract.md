@@ -4,7 +4,7 @@
 
 Animate only a user-caused state change or real task progress. Static reading must
 schedule no animation frames. No shimmer, pulsing CTA, looping cover, parallax,
-spring overshoot, blur, paper curl, confetti, spinning settings icons or moving
+spring overshoot, blur, confetti, spinning settings icons or moving
 gradient. Do not animate font metrics, reader padding, large list item size or
 re-pagination. Animations never delay starting the requested work or saving data.
 
@@ -48,7 +48,7 @@ Do not apply both a parent transition and the same child transition.
 | M13 | Inline section expand/collapse | 160 / 120 | Clip/reveal bounded small section; no full-screen animateContentSize |
 | M14 | Snackbar/status banner | 140 / 100 | Alpha + 8dp up; inset-aware; one at a time |
 | M15 | Theme changes | 0 / 0 | Atomic colors in one frame; optional feedback only on selected swatch M02 |
-| M16 | Optional paged-reader slide | 160 / 160 | Standard settle, horizontal; default page mode is instantaneous (0ms) |
+| M16 | Paged-reader fold or slide | 160 / 160 | Standard settle, horizontal; default fold only for text pages, instant mode available |
 | M17 | Manual page swipe | Finger tracks 1:1; settle 160 max | No pre-delay; disabled motion still tracks finger, final settle is immediate |
 | M18 | Search jump / bookmark / restore | 0 / 0 | Position snap anchored to text, no long scroll through intermediate content |
 | M19 | Short programmatic scroll | 160 / 160 | At most one viewport; cancel instantly on touch; longer jumps use M18 |
