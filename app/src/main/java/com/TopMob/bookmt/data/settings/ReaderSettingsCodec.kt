@@ -33,6 +33,7 @@ internal object ReaderSettingsCodec {
             horizontalMarginDp = this[Keys.MARGIN_H] ?: defaults.horizontalMarginDp,
             verticalMarginDp = this[Keys.MARGIN_V] ?: defaults.verticalMarginDp,
             textAlignment = decodeEnum(this[Keys.ALIGNMENT], ReaderTextAlignment.entries, defaults.textAlignment),
+            autoHighlightLines = this[Keys.AUTO_HIGHLIGHT] ?: defaults.autoHighlightLines,
             pageEffect = decodeEnum(this[Keys.PAGE_EFFECT], PageEffect.entries, defaults.pageEffect),
             readingMode = decodeEnum(this[Keys.READING_MODE], ReadingMode.entries, defaults.readingMode),
             brightnessOverrideEnabled = this[Keys.BRIGHTNESS_OVERRIDE] ?: defaults.brightnessOverrideEnabled,
@@ -88,6 +89,7 @@ internal object ReaderSettingsCodec {
         this[Keys.MARGIN_H] = s.horizontalMarginDp
         this[Keys.MARGIN_V] = s.verticalMarginDp
         this[Keys.ALIGNMENT] = s.textAlignment.name
+        this[Keys.AUTO_HIGHLIGHT] = s.autoHighlightLines
         this[Keys.PAGE_EFFECT] = s.pageEffect.name
         this[Keys.READING_MODE] = s.readingMode.name
         this[Keys.BRIGHTNESS_OVERRIDE] = s.brightnessOverrideEnabled
@@ -150,6 +152,7 @@ internal object ReaderSettingsCodec {
         val MARGIN_H = intPreferencesKey("margin_h")
         val MARGIN_V = intPreferencesKey("margin_v")
         val ALIGNMENT = stringPreferencesKey("alignment")
+        val AUTO_HIGHLIGHT = booleanPreferencesKey("auto_highlight_lines")
         val PAGE_EFFECT = stringPreferencesKey("page_effect")
         val READING_MODE = stringPreferencesKey("reading_mode")
         val BRIGHTNESS_OVERRIDE = booleanPreferencesKey("brightness_override")

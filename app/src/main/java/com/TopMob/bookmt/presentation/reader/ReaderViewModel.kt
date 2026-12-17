@@ -339,7 +339,11 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    fun toggleAutoPaging() = _uiState.update { it.copy(autoPaging = !it.autoPaging, showControls = false) }
+    fun startAutoPaging() {
+        if (ttsJob?.isActive == true || _uiState.value.tts.status.isActive) onStopTts()
+        _uiState.update { it.copy(autoPaging = true, showControls = false) }
+    }
+
     fun stopAutoPaging() = _uiState.update { it.copy(autoPaging = false) }
 
     fun onUpdateBookmark(bookmark: Bookmark) = annotationAction { manageBookmarks.update(bookmark) }

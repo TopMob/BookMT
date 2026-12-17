@@ -61,6 +61,7 @@ fun ReaderTopBar(
     onSettings: () -> Unit = {},
     onGoTo: () -> Unit = {},
     onReturn: (() -> Unit)? = null,
+    autoPaging: Boolean = false,
     onAutoPage: () -> Unit = {},
     onShareNotes: (() -> Unit)? = null,
 ) {
@@ -103,7 +104,7 @@ fun ReaderTopBar(
                         R.string.reader_search_book to onSearch,
                         R.string.settings_title to onSettings,
                         R.string.reader_go_to_page to onGoTo,
-                        R.string.reader_auto_page to onAutoPage,
+                        (if (autoPaging) R.string.reader_stop_auto else R.string.reader_auto_page) to onAutoPage,
                         R.string.switch_palette to onToggleTheme,
                     ).forEach { (label, action) ->
                         DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })

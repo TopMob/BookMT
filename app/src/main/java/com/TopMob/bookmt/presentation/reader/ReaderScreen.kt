@@ -12,6 +12,9 @@ import com.TopMob.bookmt.presentation.reader.components.ReaderToolDialogs
 import com.TopMob.bookmt.presentation.reader.components.SelectionActionsDialog
 import com.TopMob.bookmt.presentation.reader.components.EditAnnotationDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
@@ -187,26 +190,32 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             }
         }
     }
-    LaunchedEffect(
-        state.autoPaging,
-        state.showControls,
-        state.overlay,
-        selection,
-        editing,
-        state.paginationReady,
-        state.currentPage,
-        state.totalPages,
-        state.settings.autoPageSeconds,
-    ) {
-        if (state.autoPaging && !state.showControls && state.overlay == ReaderOverlay.NONE && selection == null && editing == null) {
-            if (state.paginationReady && state.currentPage >= state.totalPages) viewModel.stopAutoPaging()
-            else {
-                while (true) {
-                    kotlinx.coroutines.delay(state.settings.autoPageSeconds * 1000L)
-                    turnPage?.invoke(1)
+    var autoStart by remember { mutableStateOf(false) }
+    if (autoStart) {
+        var seconds by remember { mutableStateOf(state.settings.autoPageSeconds) }
+        var highlight by remember { mutableStateOf(state.settings.autoHighlightLines) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { autoStart = false },
+            title = { Text(stringResource(R.string.reader_auto_page)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.reader_auto_interval, seconds))
+                    androidx.compose.material3.Slider(seconds.toFloat(), { seconds = it.toInt() }, valueRange = 5f..180f)
+                    com.TopMob.bookmt.presentation.settings.PreferenceToggle(
+                        stringResource(R.string.auto_follow_lines), highlight) { highlight = it }
                 }
-            }
-        }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    autoStart = false
+                    viewModel.onUpdateSettings { it.copy(autoPageSeconds = seconds, autoHighlightLines = highlight) }
+                    viewModel.startAutoPaging()
+                }) {
+                    Text(stringResource(if (state.tts.status.isActive) R.string.auto_stop_voice else R.string.auto_start))
+                }
+            },
+            dismissButton = { TextButton(onClick = { autoStart = false }) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
     BackHandler(state.overlay != ReaderOverlay.NONE) { viewModel.onDismissOverlay() }
     val resolvedError = state.errorMessage?.let { resolveReaderErrorMessage(it) }
@@ -281,7 +290,12 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             onPageChanged = viewModel::onPageChanged,
             onContentError = viewModel::onContentError,
             onRebuildCache = viewModel::onRebuildReadingCache,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars),
+            autoRunning = state.autoPaging && !state.tts.status.isActive && !state.showControls &&
+                state.overlay == ReaderOverlay.NONE && selection == null && editing == null && selectedMark == null &&
+                pendingShare == null && !showTtsLicense,
+            onAutoFinished = viewModel::stopAutoPaging,
+            modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars)
+                .padding(bottom = if (state.autoPaging) 48.dp else 0.dp),
             onScrollOffsetChanged = viewModel::onScrollOffsetChanged,
             onToggleControls = viewModel::onToggleControls,
         )
@@ -306,7 +320,8 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             onSettings = { viewModel.onShowOverlay(ReaderOverlay.SETTINGS) },
             onGoTo = { viewModel.onShowOverlay(ReaderOverlay.GO_TO) },
             onReturn = if (state.canReturn) viewModel::returnToPreviousPosition else null,
-            onAutoPage = viewModel::toggleAutoPaging,
+            autoPaging = state.autoPaging,
+            onAutoPage = { if (state.autoPaging) viewModel.stopAutoPaging() else autoStart = true },
             onShareNotes = if (state.bookmarks.isEmpty()) null else {
                 { pendingShare = state.bookmarks.toList() }
             },
@@ -441,9 +456,9 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                 }
             }
         }
-        if (state.autoPaging) TextButton(onClick = viewModel::stopAutoPaging,
-            modifier = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.systemBars)) {
-            Text(stringResource(R.string.reader_stop_auto))
+        if (state.autoPaging && !state.showControls) IconButton(onClick = viewModel::stopAutoPaging,
+            modifier = Modifier.align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.navigationBars)) {
+            Icon(Icons.Filled.Stop, stringResource(R.string.reader_stop_auto), tint = colors.text)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         ReaderToolDialogs(state, viewModel) { goToPage?.invoke(it) }
@@ -521,6 +536,8 @@ private fun ReadingTimeTracker(onResumed: () -> Unit, onPaused: () -> Unit) {
 private fun ReaderSurface(
     state: ReaderUiState,
     colors: ReaderColors,
+    autoRunning: Boolean,
+    onAutoFinished: () -> Unit,
     onRegisterTurn: (((Int) -> Unit)?) -> Unit,
     onRegisterLineScroll: (((Int) -> Unit)?) -> Unit,
     onRegisterGoToPage: (((Int) -> Unit)?) -> Unit,
@@ -569,6 +586,9 @@ private fun ReaderSurface(
             verticalPadding = state.settings.verticalMarginDp,
             mode = state.settings.readingMode,
             pageEffect = state.settings.pageEffect,
+            autoSeconds = if (autoRunning) state.settings.autoPageSeconds else null,
+            highlightLines = state.settings.autoHighlightLines,
+            onAutoFinished = onAutoFinished,
             currentOffset = state.currentOffset,
             navigationVersion = state.navigationVersion,
             onRegisterTurn = onRegisterTurn,

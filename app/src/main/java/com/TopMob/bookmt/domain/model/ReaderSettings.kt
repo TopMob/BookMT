@@ -38,6 +38,7 @@ data class ReaderSettings(
     val hyphenation: Boolean = true,
     val ttsSentencePauseMs: Int = 220,
     val ttsParagraphPauseMs: Int = 550,
+    val autoHighlightLines: Boolean = true,
     val pageEffect: PageEffect = PageEffect.PAPER,
     val appearance: AppearanceSettings = AppearanceSettings(),
 ) {

@@ -11,4 +11,7 @@
     <string name="page_paper">Бумажная страница</string>
     <string name="page_slide">Сдвиг</string>
     <string name="page_instant">Без анимации</string>
+    <string name="auto_follow_lines">Подсвечивать строки при автоперелистывании</string>
+    <string name="auto_start">Начать</string>
+    <string name="auto_stop_voice">Остановить озвучку и начать</string>
 </resources>

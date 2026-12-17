@@ -59,6 +59,9 @@ fun ReaderContent(
     onContentError: (Throwable) -> Unit = {}, onRebuildCache: () -> Unit = {},
     prioritizeAudio: Boolean = false,
     pageEffect: PageEffect = PageEffect.PAPER,
+    autoSeconds: Int? = null,
+    highlightLines: Boolean = true,
+    onAutoFinished: () -> Unit = {},
     onRegisterLineScroll: (((Int) -> Unit)?) -> Unit = {},
 ) {
     val motion = com.TopMob.bookmt.presentation.theme.LocalComfortMotion.current
@@ -70,7 +73,20 @@ fun ReaderContent(
     val audioActive by rememberUpdatedState(prioritizeAudio)
     var link by remember(content) { mutableStateOf<String?>(null) }
     var image by remember(content) { mutableStateOf<Pair<String, String>?>(null) }
-    BoxWithConstraints(modifier.fillMaxSize().background(colors.background)) {
+    var touching by remember { mutableStateOf(false) }
+    BoxWithConstraints(modifier.fillMaxSize().background(colors.background).pointerInput(autoSeconds != null) {
+        if (autoSeconds != null) awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            touching = true
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                touching = false
+            }
+        }
+    }) {
         val width = with(density) { (maxWidth - (horizontalPadding * 2).dp).roundToPx() }.coerceAtLeast(1)
         val height = with(density) { (maxHeight - (verticalPadding * 2).dp).roundToPx() }.coerceAtLeast(1)
         val layoutStyle = remember(textStyle) { textStyle.copy(color = androidx.compose.ui.graphics.Color.Unspecified) }
@@ -316,6 +332,10 @@ fun ReaderContent(
             }
 
             val turn: (Int) -> Unit = if (mode == ReadingMode.PAGED) turnPaged else turnScroll
+            val guidedLine = rememberGuidedLine(
+                autoSeconds.takeIf { ready && !touching && !audioActive && link == null && image == null },
+                highlightLines, mode, displayedPages, complete, pager, list, layouts, turn, onAutoFinished,
+            )
             val lineScroll: ((Int) -> Unit)? = if (mode == ReadingMode.SCROLL) scrollLineAction else null
 
             LaunchedEffect(spokenSegment, audioActive, ready) {
@@ -396,7 +416,8 @@ fun ReaderContent(
                 ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap,
                     Modifier.fillMaxSize()
                         .then(if (paper) Modifier.paperTurn(pager, index, colors.background) { touchHeight } else Modifier)
-                        .padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp),
+                        .padding(horizontal = horizontalPadding.dp, vertical = verticalPadding.dp)
+                        .guideLine(guidedLine, page.startOffset, layouts, colors.ttsHighlight),
                     formatting, height, onLinkClick, onImageClick, pageError, spokenSegment,
                     colors.ttsHighlight, onPageLayout)
             } else LazyColumn(state = list, userScrollEnabled = ready, modifier = Modifier.fillMaxSize().alpha(if (showSurface) 1f else 0f),
@@ -408,7 +429,8 @@ fun ReaderContent(
                             if (result == null) layouts.remove(page.startOffset) else layouts[page.startOffset] = result
                         }
                     }
-                    ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap, Modifier.fillMaxWidth(),
+                    ReaderPageText(page, textStyle, bookmarks, searchResults, onSelection, tap, Modifier.fillMaxWidth()
+                        .guideLine(guidedLine, page.startOffset, layouts, colors.ttsHighlight),
                         formatting, height, onLinkClick, onImageClick, pageError, spokenSegment,
                         colors.ttsHighlight, onPageLayout)
                 }

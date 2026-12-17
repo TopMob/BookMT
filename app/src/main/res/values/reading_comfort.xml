@@ -11,4 +11,7 @@
     <string name="page_paper">Paper</string>
     <string name="page_slide">Slide</string>
     <string name="page_instant">Instant</string>
+    <string name="auto_follow_lines">Highlight each line during automatic paging</string>
+    <string name="auto_start">Start</string>
+    <string name="auto_stop_voice">Stop speech and start</string>
 </resources>

@@ -99,6 +99,9 @@ fun ExtraReadingPreferences(settings: ReaderSettings, update: ((ReaderSettings) 
                 })
             }
         }
+        PreferenceToggle(stringResource(R.string.auto_follow_lines), settings.autoHighlightLines) { value ->
+            update { it.copy(autoHighlightLines = value) }
+        }
         CommittedPreferenceSlider(
             settings.autoPageSeconds.toFloat(),
             5f..180f,
