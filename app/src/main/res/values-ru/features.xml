@@ -52,6 +52,7 @@
     <string name="folder_scan_title">Сканировать локальную папку</string>
     <string name="folder_scan_hint">Найти и импортировать книги EPUB, FB2, FB2.ZIP, PDF, TXT и Markdown</string>
     <string name="folder_scan_searching">Поиск книг в папке…</string>
+    <string name="folder_scan_limited">Просмотрена часть папки. Импортировано %1$d, уже в библиотеке %2$d. Выберите папку поменьше.</string>
     <string name="folder_scan_done">Импортировано: %1$d · Уже в библиотеке: %2$d</string>
     <string name="folder_scan_empty">В выбранной папке не найдено поддерживаемых книг</string>
     <string name="folder_scan_cancelled">Сканирование папки отменено</string>

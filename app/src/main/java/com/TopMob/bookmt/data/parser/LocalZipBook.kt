@@ -9,7 +9,12 @@ import kotlinx.coroutines.ensureActive
 /** Random access to an EPUB without expanding the archive into a map of byte arrays. */
 internal class LocalZipBook private constructor(private val file: File) : Closeable {
     val zip = ZipFile(file)
-    init { require(zip.size() <= 20_000) { "EPUB has too many entries" } }
+    init {
+        if (zip.size() > 20_000) {
+            zip.close()
+            throw IllegalArgumentException("EPUB has too many entries")
+        }
+    }
     private var readBytes = 0L
     fun open(path: String, maxBytes: Long = 32L * 1024 * 1024): InputStream? {
         val entry = zip.getEntry(path) ?: return null
@@ -25,7 +30,7 @@ internal class LocalZipBook private constructor(private val file: File) : Closea
             override fun read(b: ByteArray, off: Int, len: Int): Int = `in`.read(b, off, len).also(::checkSize)
         }
     }
-    override fun close() { zip.close(); file.delete() }
+    override fun close() { try { zip.close() } finally { file.delete() } }
     companion object {
         suspend fun copy(input: InputStream, directory: File? = null): LocalZipBook {
             val file = File.createTempFile("bookmt-epub-", ".zip", directory)

@@ -50,7 +50,7 @@ internal class Fb2Description {
                     tag == "sequence" && elements.size == infoDepth + 1 && seriesName == null -> {
                         val nameAttr = parser.fb2Attribute("name")?.trim()?.replace(WHITESPACE_REGEX, " ")?.takeIf { it.isNotEmpty() }
                         if (nameAttr != null) {
-                            seriesName = nameAttr
+                            seriesName = nameAttr.take(4096)
                             seriesNumber = parser.fb2Attribute("number")?.trim()?.toIntOrNull()?.takeIf { it > 0 }
                         }
                     }

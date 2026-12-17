@@ -53,10 +53,15 @@ internal class TeraUnicodeIndexer(private val table: IntArray) {
 }
 
 /**
- * Exact Kotlin port of `teratts.py` text preparation:
+ * Adaptation of `teratts.py` text preparation:
  * NFC -> spacing fixes -> strip unsupported chars -> RUAccent (for Russian) -> `<ru>`/`<en>` tag -> NFKD.
  */
 internal object TeraTtsTextPrep {
+    private val MULTIPLE_SPACES = Regex(" {2,}")
+    private val ACUTE = Regex("""([аеёиоуыэюяАЕЁИОУЫЭЮЯ])\u0301""")
+    private val NON_STRESS_PLUS = Regex("""\+(?![аеёиоуыэюяАЕЁИОУЫЭЮЯ])""")
+    private val ELLIPSIS = Regex("""…+|\.{3,}""")
+    private val INLINE_DASH = Regex("""(?<=[\p{L}\d])\s*[—–]\s*(?=\p{L})""")
     private val PUNCT_NEEDS_SPACE = Regex("""[,.!?;:…](?=[^\s<])""")
     private val NUMBER_NEEDS_SPACE = Regex("""(?<=\d)(?=[A-Za-zА-Яа-яЁё])""")
 
@@ -72,17 +77,25 @@ internal object TeraTtsTextPrep {
         val langTag = if (language.lowercase().startsWith("en")) "en" else "ru"
         var text = Normalizer.normalize(trimmed, Normalizer.Form.NFC)
         text = text.replace("<", " ").replace(">", " ")
+        if (langTag == "ru") {
+            text = ACUTE.replace(text) { "+" + it.groupValues[1] }
+            text = NON_STRESS_PLUS.replace(text, " ")
+        }
+        // Map unsupported punctuation before filtering it out of the model input.
+        text = ELLIPSIS.replace(text, ".")
+        text = INLINE_DASH.replace(text, ", ")
         text = addPunctuationSpaces(text)
         text = NUMBER_NEEDS_SPACE.replace(text, " ")
         text = filterUnsupported(text, indexer).trim()
         if (text.isEmpty()) return null
 
-        if (langTag == "ru" && accentizer != null && '+' !in text) {
+        if (langTag == "ru" && accentizer != null) {
             text = accentizer.processAll(text)
             text = filterUnsupported(text, indexer).trim()
             if (text.isEmpty()) return null
         }
 
+        text = MULTIPLE_SPACES.replace(text, " ")
         val tagged = "<$langTag>$text</$langTag>"
         val modelText = Normalizer.normalize(tagged, Normalizer.Form.NFKD)
         val durationText = modelText.replace("+", "")
@@ -98,7 +111,7 @@ internal object TeraTtsTextPrep {
             val idx = match.range.first
             val prev = if (idx > 0) text[idx - 1] else '\u0000'
             val next = if (idx + 1 < text.length) text[idx + 1] else '\u0000'
-            if ((p == "." || p == ",") && prev.isDigit() && next.isDigit()) p else "$p "
+            if (next in "!?.,»”’)]" || ((p == "." || p == ",") && prev.isDigit() && next.isDigit())) p else "$p "
         }
 
     private fun filterUnsupported(text: String, indexer: TeraUnicodeIndexer): String {

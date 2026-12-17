@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import androidx.core.graphics.createBitmap
 import com.TopMob.bookmt.domain.parser.BookMetadata
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSDictionary
@@ -43,6 +44,10 @@ sealed interface PdfOpenResult {
  * and password decryption into a temporary file for platform [PdfRenderer].
  */
 class PdfDocumentSession(private val document: PDDocument) : Closeable {
+    private companion object {
+        const val MAX_OUTLINE_NODES = 10_000
+    }
+
     val pageCount: Int
         get() = document.numberOfPages
 
@@ -54,12 +59,10 @@ class PdfDocumentSession(private val document: PDDocument) : Closeable {
         fun visit(node: PDOutlineNode, level: Int) {
             if (level > maxDepth || entries.size >= maxEntries) return
             var child: PDOutlineItem? = node.firstChild
-            while (child != null && entries.size < maxEntries) {
-                val cos = child.cosObject
-                if (cos != null && !visited.add(cos)) {
-                    child = child.nextSibling
-                    continue
-                }
+            while (child != null && entries.size < maxEntries && visited.size < MAX_OUTLINE_NODES) {
+                // A repeated node leads back into a sibling chain we already traversed.
+                // Count even nodes without a title or a page so malformed trees are bounded.
+                if (!visited.add(child.cosObject)) break
                 val title = child.title?.trim().orEmpty()
                 val page = runCatching { child.findDestinationPage(document) }.getOrNull()
                 val pageIndex = if (page != null) document.pages.indexOf(page) else -1
@@ -140,7 +143,7 @@ object PdfDocumentHelper {
         pageCount: Int,
         query: String,
         maxResults: Int = MAX_SEARCH_RESULTS,
-        pageTextProvider: (Int) -> String,
+        pageTextProvider: suspend (Int) -> String,
     ): List<PdfSearchResult> {
         val trimmed = query.trim()
         if (trimmed.isEmpty() || pageCount <= 0 || maxResults <= 0) return emptyList()
@@ -167,10 +170,18 @@ object PdfDocumentHelper {
         return results
     }
 
+    private fun loadPdf(file: File, password: String): PDDocument = try {
+        PDDocument.load(file, password, MemoryUsageSetting.setupTempFileOnly())
+    } catch (error: NoClassDefFoundError) {
+        // Some runtimes resolve optional public-key classes before PDFBox can reject the document.
+        if (error.message?.replace('/', '.')?.contains("org.bouncycastle.") != true) throw error
+        throw java.io.IOException("Certificate-encrypted PDFs are unsupported", error)
+    }
+
     fun openDocument(context: Context, file: File, password: String? = null): PdfOpenResult {
         ensureInitialized(context)
         return try {
-            val document = PDDocument.load(file, password ?: "", MemoryUsageSetting.setupTempFileOnly())
+            val document = loadPdf(file, password.orEmpty())
             PdfOpenResult.Opened(PdfDocumentSession(document))
         } catch (_: InvalidPasswordException) {
             PdfOpenResult.PasswordRequired(wrongPassword = password != null)
@@ -185,7 +196,7 @@ object PdfDocumentHelper {
         }
         val coverBytes = runCatching { renderCoverThumbnail(file) }.getOrNull()
         return try {
-            PDDocument.load(file, "", MemoryUsageSetting.setupTempFileOnly()).use { doc ->
+            loadPdf(file, "").use { doc ->
                 val info = doc.documentInformation
                 buildBookMetadata(
                     rawTitle = info?.title,
@@ -212,7 +223,7 @@ object PdfDocumentHelper {
                     val scale = 512f / maxDimension
                     val width = (page.width * scale).toInt().coerceAtLeast(1)
                     val height = (page.height * scale).toInt().coerceAtLeast(1)
-                    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val bitmap = createBitmap(width, height)
                     try {
                         bitmap.eraseColor(Color.WHITE)
                         page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

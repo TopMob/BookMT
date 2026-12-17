@@ -26,33 +26,51 @@ class TtsPlaybackService : Service() {
     private lateinit var session: MediaSession
     private lateinit var wakeLock: PowerManager.WakeLock
     private var stoppedNormally = false
+    private var servingSession = 0L
+
+    // SystemUI can finish dismissing an old notification after the next book starts.
+    // Its media token, notification key and action intents must all belong to the same session.
+    private val notificationId get() = 701 + (servingSession % 1_000_000_000L).toInt()
+
+    private fun bindSession(id: Long) {
+        if (::session.isInitialized) {
+            if (servingSession == id) return
+            session.release()
+        }
+        servingSession = id
+        session = MediaSession(this, "BookMT speech").apply {
+            setCallback(object : MediaSession.Callback() {
+                private fun current() = engine.state.value.sessionId == id && engine.state.value.status.isActive
+                override fun onPlay() { if (current()) engine.resume() }
+                override fun onPause() { if (current()) engine.pause() }
+                override fun onStop() { if (current()) engine.stop() }
+            })
+            isActive = true
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(
             CHANNEL, getString(R.string.tts_title), NotificationManager.IMPORTANCE_LOW))
-        session = MediaSession(this, "BookMT speech").apply {
-            setCallback(object : MediaSession.Callback() {
-                override fun onPlay() = engine.resume()
-                override fun onPause() = engine.pause()
-                override fun onStop() = engine.stop()
-            })
-            isActive = true
-        }
+        bindSession(engine.state.value.sessionId)
         wakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BookMT:ReadAloud")
         startPlaybackForeground(engine.state.value.status)
-        ready.value = true
         scope.launch {
             engine.state.collect { state ->
+                if (state.sessionId != servingSession && state.status.isActive) {
+                    bindSession(state.sessionId)
+                    startPlaybackForeground(state.status)
+                }
                 val active = state.status == TtsStatus.PLAYING || state.status == TtsStatus.PREPARING
                 // Continuous user-started playback; safety timeout of 60 minutes prevents leaks.
                 if (active && !wakeLock.isHeld) wakeLock.acquire(60 * 60 * 1000L)
                 if (!active && wakeLock.isHeld) wakeLock.release()
                 if (state.status in STOPPED_STATUSES) {
                     stoppedNormally = true
-                    ready.value = false
+                    readySession.value = 0L
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                 } else {
@@ -61,7 +79,7 @@ class TtsPlaybackService : Service() {
                         .setState(if (state.status == TtsStatus.PAUSED) PlaybackState.STATE_PAUSED
                             else if (state.status == TtsStatus.PREPARING) PlaybackState.STATE_BUFFERING else PlaybackState.STATE_PLAYING,
                             PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f).build())
-                    manager.notify(NOTIFICATION, notification(state.status))
+                    manager.notify(notificationId, notification(state.status))
                 }
             }
         }
@@ -70,29 +88,35 @@ class TtsPlaybackService : Service() {
     private fun startPlaybackForeground(status: TtsStatus) {
         val notif = notification(status)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceCompat.startForeground(this, NOTIFICATION, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            ServiceCompat.startForeground(this, notificationId, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
-            startForeground(NOTIFICATION, notif)
+            startForeground(notificationId, notif)
         }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == null) {
-            val isPlaybackActive = engine.state.value.status in ACTIVE_STATUSES
+            val state = engine.state.value
+            val requested = intent?.getLongExtra(SESSION_ID, 0L) ?: 0L
+            val isPlaybackActive = state.status in ACTIVE_STATUSES
             // Android 8.0+ requires startForeground within 5 seconds of startForegroundService
-            startPlaybackForeground(engine.state.value.status)
+            bindSession(state.sessionId)
+            startPlaybackForeground(state.status)
             if (isPlaybackActive) {
                 stoppedNormally = false
-                ready.value = true
+                if (requested == state.sessionId) {
+                    readySession.value = requested
+                }
             } else {
                 stoppedNormally = true
-                ready.value = false
+                readySession.value = 0L
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
-        when (intent?.action) {
+        if (intent?.getLongExtra(SESSION_ID, -1L) != engine.state.value.sessionId) return START_NOT_STICKY
+        when (intent.action) {
             PAUSE -> engine.pause()
             RESUME -> engine.resume()
             STOP -> engine.stop()
@@ -103,8 +127,9 @@ class TtsPlaybackService : Service() {
     private fun notification(status: TtsStatus): Notification {
         val paused = status == TtsStatus.PAUSED
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        fun action(name: String) = PendingIntent.getService(this, name.hashCode(),
-            Intent(this, TtsPlaybackService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE)
+        fun action(name: String) = PendingIntent.getService(this, notificationId,
+            Intent(this, TtsPlaybackService::class.java).setAction(name).putExtra(SESSION_ID, servingSession),
+            PendingIntent.FLAG_IMMUTABLE)
         val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL)
             else @Suppress("DEPRECATION") Notification.Builder(this)
         return builder
@@ -129,21 +154,22 @@ class TtsPlaybackService : Service() {
     }
 
     override fun onDestroy() {
-        ready.value = false
+        readySession.compareAndSet(servingSession, 0L)
         scope.cancel()
         if (wakeLock.isHeld) wakeLock.release()
         session.release()
-        if (!stoppedNormally && engine.state.value.status in ACTIVE_STATUSES) engine.stop()
+        if (!stoppedNormally && servingSession == engine.state.value.sessionId &&
+            engine.state.value.status in ACTIVE_STATUSES) engine.stop()
         super.onDestroy()
     }
     override fun onBind(intent: Intent?): IBinder? = null
 
     companion object {
-        val ready = MutableStateFlow(false)
+        const val SESSION_ID = "speechSessionId"
+        val readySession = MutableStateFlow(0L)
         private val STOPPED_STATUSES = setOf(TtsStatus.IDLE, TtsStatus.STOPPED, TtsStatus.ERROR)
         private val ACTIVE_STATUSES = setOf(TtsStatus.PLAYING, TtsStatus.PREPARING, TtsStatus.PAUSED)
         private const val CHANNEL = "offline_speech"
-        private const val NOTIFICATION = 701
         private const val PAUSE = "com.TopMob.bookmt.tts.PAUSE"
         private const val RESUME = "com.TopMob.bookmt.tts.RESUME"
         private const val STOP = "com.TopMob.bookmt.tts.STOP"

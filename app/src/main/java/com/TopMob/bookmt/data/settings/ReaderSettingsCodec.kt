@@ -140,7 +140,7 @@ internal object ReaderSettingsCodec {
         val TTS_MALE_VOICE_ID = stringPreferencesKey("tts_male_voice_id")
         val TTS_MULTI_VOICE = booleanPreferencesKey("tts_multi_voice")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
-        val TTS_LICENSE = booleanPreferencesKey("supertonic_3_license_accepted")
+        val TTS_LICENSE = booleanPreferencesKey("teratts_v2_notice_accepted_v1")
         val FULL_SCREEN = booleanPreferencesKey("full_screen")
         val VOLUME_KEYS = booleanPreferencesKey("volume_keys")
         val ORIENTATION = stringPreferencesKey("orientation")

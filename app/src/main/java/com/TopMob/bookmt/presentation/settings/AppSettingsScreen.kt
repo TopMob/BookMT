@@ -151,7 +151,7 @@ fun AppSettingsScreen(
         libraryModel.folderScanEvents.collect { event ->
             val msg = when (event) {
                 is FolderScanEvent.Completed -> resources.getString(
-                    R.string.folder_scan_done,
+                    if (event.limited) R.string.folder_scan_limited else R.string.folder_scan_done,
                     event.imported,
                     event.alreadyInLibrary,
                 )

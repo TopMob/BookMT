@@ -20,12 +20,12 @@
 ```bash
 git clone https://github.com/TopMob/BookMT.git
 cd BookMT
-python tools/prepare_tts.py --skip-large-ruaccent
+python tools/prepare_tts.py
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ```
 
-Для Windows используйте `gradlew.bat`.
+Для Windows используйте `gradlew.bat`. Если модели уже загружены, достаточно выполнить `python tools/prepare_tts.py --offline` для обновления структуры ресурсов.
 
 ## Архитектура
 

@@ -125,7 +125,11 @@ dependencies {
     implementation(libs.commons.compress)
 
     // Offline PDF metadata, outline, text extraction, and password decryption
-    implementation(libs.pdfbox.android)
+    implementation(libs.pdfbox.android) {
+        // Only standard password protection is supported. PDFBox's certificate handler
+        // pulls in Bouncy Castle, including network trust managers unused by BookMT.
+        exclude(group = "org.bouncycastle")
+    }
 
     // Unit testing
     testImplementation(libs.junit)
@@ -133,6 +137,11 @@ dependencies {
     testImplementation(libs.turbine)
     testImplementation(libs.mockk)
     testImplementation(libs.room.testing)
+
+    // Keep the tested APK and Espresso on the same transitive runtime.
+    constraints {
+        debugImplementation("androidx.concurrent:concurrent-futures:1.2.0")
+    }
 
     // Instrumented testing
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -150,6 +159,7 @@ val verifyBundledTts by tasks.registering {
         val model = rootProject.file(".tts-cache/assets/tts/teratts")
         val requiredFiles = listOf(
             ".ready",
+            "revision.txt",
             "unicode_indexer.bin",
             "models/duration_predictor.onnx",
             "models/text_encoder.onnx",
@@ -159,6 +169,10 @@ val verifyBundledTts by tasks.registering {
             "styles/ru_f1/style_dp.bin",
             "styles/ru_m1/style_ttl.bin",
             "styles/ru_m1/style_dp.bin",
+            "styles/ru_f2/style_ttl.bin",
+            "styles/ru_f2/style_dp.bin",
+            "styles/ru_m5/style_ttl.bin",
+            "styles/ru_m5/style_dp.bin",
             "ruaccent/dictionary/accents.bin",
             "ruaccent/dictionary/yo_words.bin",
             "ruaccent/nn/nn_accent/model.onnx",

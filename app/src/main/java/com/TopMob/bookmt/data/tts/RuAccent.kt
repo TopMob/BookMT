@@ -3,6 +3,7 @@ package com.TopMob.bookmt.data.tts
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import ai.onnxruntime.OrtException
 import android.content.Context
 import android.content.res.AssetFileDescriptor
 import java.io.Closeable
@@ -30,8 +31,40 @@ internal class RuAccent(
     fun processAll(text: String): String {
         val cleaned = ALLOWED_CHARS.replace(text, "")
         return WORD_PATTERN.replace(cleaned) { match ->
-            processWord(match.value)
+            val word = match.value
+            if ('+' in word) word else contextualForm(cleaned, match) ?: processWord(word)
         }
+    }
+
+    // Conservative local hints for common collocations. Other uses retain dictionary behavior.
+    private fun contextualForm(text: String, match: MatchResult): String? {
+        val word = match.value
+        val key = word.lowercase()
+        if (key !in CONTEXT_WORDS) return null
+        val left = text.substring(maxOf(0, match.range.first - 40), match.range.first)
+            .trimEnd().takeLastWhile { it.isLetter() || it == '+' }.replace("+", "").lowercase()
+        val right = text.substring(match.range.last + 1, minOf(text.length, match.range.last + 41))
+            .trimStart().takeWhile { it.isLetter() || it == '+' }.replace("+", "").lowercase()
+        val form = when (key) {
+            "замок" -> if (left in setOf("дверной", "навесной", "кодовый", "врезной", "амбарный", "почтовый")) "зам+ок" else null
+            "плачу" -> if (right == "за" && PAYMENT.containsMatchIn(text.substring(match.range.last + 1))) "плач+у" else null
+            "мука" -> if (left in setOf("пшеничная", "ржаная", "рисовая", "кукурузная", "овсяная")) "мук+а" else null
+            "дома" -> if (left in setOf("я", "остался", "осталась", "сидел", "сидела", "буду") ||
+                (left == "уже" && right.isEmpty())) "д+ома" else null
+            "дорога" -> if (left in setOf("мне", "тебе", "нам", "вам") && right.isEmpty()) "дорог+а" else null
+            "воды" -> if (left in setOf("стакан", "капля", "каплю", "глоток", "литр", "бутылка", "ведро", "немного")) "вод+ы" else null
+            "окна" -> if (left in setOf("из", "у", "около", "возле", "мимо", "от")) "окн+а" else null
+            "стоит" -> if (right in setOf("у", "около", "возле", "перед", "рядом", "неподвижно")) "сто+ит" else null
+            "атлас" -> if (left in setOf("шёлковый", "шелковый", "гладкий", "блестящий")) "атл+ас" else null
+            "все" -> if (right in setOf("еще", "ещё") && left in setOf("она", "он", "оно", "я", "ты")) "вс+ё" else null
+            "лесу" -> if (left == "в") "лес+у" else null
+            "боли" -> if (left == "от") "б+оли" else null
+            "времени" -> "вр+емени"
+            "свекла" -> "св+ёкла"
+            else -> null
+        } ?: return null
+        val plain = fixCapital(word, form.replace("+", ""))
+        return applyAccentPositions(plain, intArrayOf(form.indexOf('+')))
     }
 
     internal fun processWord(word: String): String {
@@ -52,8 +85,14 @@ internal class RuAccent(
             return applyAccentPositions(yoNormalized, intArrayOf(yoIndex))
         }
 
-        if (countRussianVowels(normalizedLower) > 1 && charAccentModel != null) {
-            return charAccentModel.putAccent(yoNormalized)
+        // The bundled classifier has 60 positions, including BOS and EOS.
+        if (normalizedLower.length <= MAX_WORD_LENGTH && countRussianVowels(normalizedLower) > 1 && charAccentModel != null) {
+            return try {
+                charAccentModel.putAccent(yoNormalized)
+            } catch (_: OrtException) {
+                // A failed optional accent prediction should not stop the rest of the book.
+                yoNormalized
+            }
         }
 
         return yoNormalized
@@ -66,7 +105,12 @@ internal class RuAccent(
 
     companion object {
         private val ALLOWED_CHARS = Regex("""[^a-zA-Z0-9\sа-яА-ЯёЁ—.,!?:;'(){}\[\]«»„“”\-+]""")
-        private val WORD_PATTERN = Regex("""[A-Za-zА-Яа-яЁё]+(?:\+[A-Za-zА-Яа-яЁё]+)*""")
+        private val CONTEXT_WORDS = setOf("замок", "плачу", "мука", "дома", "дорога", "воды", "окна",
+            "стоит", "атлас", "все", "лесу", "боли", "времени", "свекла")
+        private val PAYMENT = Regex("""^\s+за\s+(билет|проезд|покупк|ужин|обед|счёт|счет|квартир|аренд|товар|услуг|заказ)""",
+            RegexOption.IGNORE_CASE)
+        private const val MAX_WORD_LENGTH = 58
+        private val WORD_PATTERN = Regex("""\+?[A-Za-zА-Яа-яЁё]+(?:\+[A-Za-zА-Яа-яЁё]+)*""")
         private const val RUSSIAN_VOWELS = "аеёиоуыэюя"
 
         fun loadFromAssets(
@@ -217,19 +261,21 @@ internal class OnnxCharAccentModel(
             session.run(tensors).use { result ->
                 @Suppress("UNCHECKED_CAST")
                 val logits = (result[0].value as Array<Array<FloatArray>>)[0]
-                val sb = StringBuilder(word.length + 2)
+                var bestPosition = -1
+                var confidence = STRESS_THRESHOLD
                 for (charIdx in word.indices) {
+                    if (lower[charIdx] !in "аеёиоуыэюя") continue
                     val pos = charIdx + 1
                     if (pos < logits.size) {
                         val row = logits[pos]
                         val (bestLabel, bestProb) = argmaxSoftmax(row)
-                        if (bestLabel == LABEL_STRESS_PRIMARY && bestProb >= STRESS_THRESHOLD) {
-                            sb.append('+')
+                        if (bestLabel == LABEL_STRESS_PRIMARY && bestProb >= confidence) {
+                            bestPosition = charIdx
+                            confidence = bestProb
                         }
                     }
-                    sb.append(word[charIdx])
                 }
-                return sb.toString()
+                return if (bestPosition < 0) word else RuAccent.applyAccentPositions(word, intArrayOf(bestPosition))
             }
         } finally {
             tensors.values.forEach { runCatching { it.close() } }

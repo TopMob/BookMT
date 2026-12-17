@@ -67,6 +67,7 @@ class ReaderViewModel @Inject constructor(
     private var progressSaveJob: Job? = null
     private val progressWriteMutex = Mutex()
     private var ttsJob: Job? = null
+    private var seekJob: Job? = null
     private var readingPosition = 0
     private var lastListeningPosition = -1
     private var speechSession = -1L
@@ -415,7 +416,7 @@ class ReaderViewModel @Inject constructor(
 
     /* -------- TTS (multi-voice read-aloud) -------- */
 
-    fun onPlayTts(resumeSaved: Boolean = false, overrideOffset: Int? = null) {
+    fun onPlayTts(resumeSaved: Boolean = false, overrideOffset: Int? = null, startPaused: Boolean = false) {
         val content = _uiState.value.content ?: return
         if (!_uiState.value.settings.ttsLicenseAccepted) return
         if (ttsJob?.isActive == true) return
@@ -434,6 +435,7 @@ class ReaderViewModel @Inject constructor(
                 }
                 readAloud.prepare(ttsModelRegistry.voicesForSettings(settings), bookId)
                 speechSession = readAloud.state.value.sessionId
+                if (startPaused) readAloud.pause()
                 readAloud.start(
                     content = content,
                     fromOffset = offset,
@@ -452,6 +454,7 @@ class ReaderViewModel @Inject constructor(
     }
 
     fun onPlayTtsFromOffset(offset: Int) {
+        seekJob?.cancel()
         if (!_uiState.value.settings.ttsLicenseAccepted) return
         val prevJob = ttsJob
         if (prevJob?.isActive == true) {
@@ -469,15 +472,22 @@ class ReaderViewModel @Inject constructor(
     fun onSkipTtsPhrase(direction: Int) {
         val content = _uiState.value.content ?: return
         if (!_uiState.value.settings.ttsLicenseAccepted) return
-        val anchor = _uiState.value.tts.currentSegment?.startOffset ?: _uiState.value.currentOffset
-        val target = readAloud.adjacentPhraseOffset(content, anchor, direction) ?: return
+        val state = _uiState.value
+        val anchor = state.tts.currentSegment?.startOffset ?: state.currentOffset
         val prevJob = ttsJob
-        prevJob?.cancel()
-        if (speechSession == readAloud.state.value.sessionId) readAloud.stop()
-        viewModelScope.launch {
+        seekJob?.cancel()
+        seekJob = viewModelScope.launch {
+            val target = kotlinx.coroutines.withContext(dispatchers.io) {
+                readAloud.adjacentPhraseOffset(content, anchor, direction, state.settings.ttsMultiVoice)
+            } ?: return@launch
+            if (ttsJob !== prevJob || _uiState.value.content !== content) return@launch
+            val wasPaused = readAloud.state.value.status == TtsStatus.PAUSED
+            prevJob?.cancel()
+            if (speechSession == readAloud.state.value.sessionId) readAloud.stop()
             prevJob?.join()
+            if (ttsJob !== prevJob) return@launch
             jumpToOffset(target)
-            onPlayTts(overrideOffset = target)
+            onPlayTts(overrideOffset = target, startPaused = wasPaused)
         }
     }
 
@@ -505,6 +515,7 @@ class ReaderViewModel @Inject constructor(
     fun onPauseTts() { if (speechSession == readAloud.state.value.sessionId) readAloud.pause() }
     fun onResumeTts() { if (speechSession == readAloud.state.value.sessionId) readAloud.resume() }
     fun onStopTts() {
+        seekJob?.cancel()
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _uiState.update { it.copy(sleepTimerRemainingSec = null) }

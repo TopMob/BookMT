@@ -2,37 +2,22 @@ package com.TopMob.bookmt.data.backup
 
 import android.content.Context
 import android.net.Uri
+import androidx.room.Room
+import androidx.room.RoomDatabase
 import com.TopMob.bookmt.core.common.Constants
 import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.data.local.BookMTDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.InputStream
 import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import android.database.sqlite.SQLiteDatabase
 import javax.inject.Inject
-
-data class BackupPreview(
-    val hasDatabase: Boolean,
-    val databaseVersion: Int?,
-    val bookCount: Int,
-    val bookmarkCount: Int,
-    val packagedBooks: Int,
-    val packagedCovers: Int,
-    val packagedFonts: Int,
-    val hasSettings: Boolean,
-    val totalUnpackedBytes: Long,
-)
-
-internal data class DbInspectionStats(
-    val version: Int,
-    val bookCount: Int,
-    val bookmarkCount: Int,
-    val referencedAssets: Set<String>,
-)
 
 /**
  * Exports and restores the user's library (Room database) and preferences (DataStore files) as a
@@ -55,16 +40,16 @@ class BackupManager @Inject constructor(
             try {
                 database.snapshot(snapshotFile)
                 // Validate and package every source before replacing a user-selected backup file.
-                ZipOutputStream(archiveFile.outputStream().buffered()).use { zip ->
+                BackupZipOutput(archiveFile.outputStream().buffered()).use { zip ->
                     SQLiteDatabase.openDatabase(snapshotFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { snapshot ->
                         snapshot.rawQuery("SELECT id, uri, format, cover_image_path FROM books", null).use { cursor ->
                             while (cursor.moveToNext()) {
                                 val id = cursor.getLong(0)
                                 val entry = "books/$id.${cursor.getString(2).lowercase().filter { it in 'a'..'z' || it in '0'..'9' }}"
                                 val uri = Uri.parse(cursor.getString(1))
+                                zip.putNextEntry(ZipEntry(entry))
                                 val stream = context.contentResolver.openInputStream(uri)
                                     ?: error("Cannot back up book #$id: source is unavailable")
-                                zip.putNextEntry(ZipEntry(entry))
                                 stream.use { it.copyTo(zip) }
                                 zip.closeEntry()
                                 snapshot.execSQL("UPDATE books SET uri=? WHERE id=?", arrayOf<Any?>("bookmt-backup://$entry", id))
@@ -74,6 +59,8 @@ class BackupManager @Inject constructor(
                                         val coverEntry = "covers/$id.img"
                                         zip.putFile(coverEntry, cover)
                                         snapshot.execSQL("UPDATE books SET cover_image_path=? WHERE id=?", arrayOf<Any?>("bookmt-backup://$coverEntry", id))
+                                    } else {
+                                        snapshot.execSQL("UPDATE books SET cover_image_path=NULL WHERE id=?", arrayOf(id))
                                     }
                                 }
                             }
@@ -92,112 +79,90 @@ class BackupManager @Inject constructor(
         }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
     }
 
-    /** Restores from a backup ZIP at [source]. Caller must restart the app afterwards. */
-    suspend fun import(source: Uri): Result<Unit> = withContext(dispatchers.io) {
-        runCatching {
-            val staging = File(context.filesDir, "restore-staging")
-            staging.deleteRecursively()
-            check(staging.mkdirs()) { "Cannot create restore staging directory" }
-            val input = context.contentResolver.openInputStream(source)
-                ?: error("Cannot open input stream")
-            var restoredAnything = false
-            val seen = mutableSetOf<String>()
-            var totalBytes = 0L
-            ZipInputStream(input.buffered()).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    if (entry.isDirectory) {
-                        zip.closeEntry()
-                        continue
-                    }
-                    check(entry.name in allowedEntries || assetEntry(entry.name)) { "Unknown backup entry: ${entry.name}" }
-                    if ((entry.name in allowedEntries || assetEntry(entry.name)) && !entry.isDirectory) {
-                        check(seen.add(entry.name)) { "Duplicate backup entry: ${entry.name}" }
-                        check(seen.size <= 100000) { "Too many backup entries" }
-                        val targetFile = File(staging, entry.name)
-                        targetFile.parentFile?.mkdirs()
-                        targetFile.outputStream().use { out ->
-                            val buffer = ByteArray(8192)
-                            while (true) {
-                                val count = zip.read(buffer)
-                                if (count < 0) break
-                                totalBytes += count
-                                check(totalBytes <= MAX_BACKUP_BYTES) { "Backup is too large" }
-                                out.write(buffer, 0, count)
-                            }
-                        }
-                        restoredAnything = true
-                    }
-                    zip.closeEntry()
+    /** Recheck the selected archive before publishing it for the next startup. */
+    suspend fun import(source: Uri, expected: BackupPreview? = null): Result<Unit> = withContext(dispatchers.io) {
+        restoreMutex.withLock {
+            runCatching {
+                val staging = File(context.filesDir, "restore-staging")
+                try {
+                    check(!staging.exists() || staging.deleteRecursively())
+                    check(staging.mkdirs()) { "Cannot create restore staging directory" }
+                    val entries = linkedMapOf<String, String>()
+                    val preview = readBackup(source, staging, entries)
+                    check(expected == null || preview == expected) { "Backup changed after preview" }
+                    if (preview.hasDatabase) rewriteAssetPaths(File(staging, DB_ENTRY), entries)
+                    File(staging, READY).writeText(entries.values.joinToString("\n"))
+                    currentCoroutineContext().ensureActive()
+                    val pending = File(context.filesDir, PENDING_DIR)
+                    check(!pending.exists()) { "A restore is already pending. Restart the app first." }
+                    check(staging.renameTo(pending)) { "Cannot stage backup for restart" }
+                } finally {
+                    if (staging.exists()) staging.deleteRecursively()
                 }
-            }
-            check(restoredAnything) { "Backup file contained no recognizable data" }
-            val stagedDb = File(staging, DB_ENTRY)
-            if (stagedDb.exists()) {
-                SQLiteDatabase.openDatabase(stagedDb.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-                    check(db.version in 1..4) { "Unsupported backup database version" }
-                    db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
-                        check(cursor.moveToFirst() && cursor.getString(0) in VALID_IDENTITY_HASHES) {
-                            "This is not a compatible BookMT backup"
-                        }
-                    }
-                    db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
-                        check(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Corrupt backup database" }
-                    }
-                    db.rawQuery("SELECT id FROM books LIMIT 1", null).close()
-                    db.rawQuery("SELECT id FROM bookmarks LIMIT 1", null).close()
-                }
-            }
-            if (stagedDb.exists()) {
-                SQLiteDatabase.openDatabase(stagedDb.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
-                    db.rawQuery("SELECT id, uri, cover_image_path FROM books", null).use { cursor ->
-                        while (cursor.moveToNext()) {
-                            val id = cursor.getLong(0)
-                            for ((column, index) in listOf("uri" to 1, "cover_image_path" to 2)) {
-                                val value = if (cursor.isNull(index)) null else cursor.getString(index)
-                                if (value?.startsWith("bookmt-backup://") == true) {
-                                    val relative = value.removePrefix("bookmt-backup://")
-                                    check(assetEntry(relative) && File(staging, relative).isFile) { "Missing book asset: $relative" }
-                                    val destination = File(context.filesDir, relative)
-                                    val replacement = if (column == "uri") Uri.fromFile(destination).toString() else destination.absolutePath
-                                    db.execSQL("UPDATE books SET $column=? WHERE id=?", arrayOf(replacement, id))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Never replace files that Room or DataStore have open. Apply before their next startup.
-            val pending = File(context.filesDir, PENDING_DIR)
-            if (pending.exists()) check(pending.deleteRecursively()) { "Cannot replace pending backup" }
-            check(staging.renameTo(pending)) { "Cannot stage backup for restart" }
-        }.onFailure {
-            File(context.filesDir, "restore-staging").deleteRecursively()
-            if (it is kotlinx.coroutines.CancellationException) throw it
+                Unit
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
     }
 
-    /** Inspects and validates a backup ZIP at [source] without modifying live or staged files. */
     suspend fun inspect(source: Uri): Result<BackupPreview> = withContext(dispatchers.io) {
-        runCatching {
-            val input = context.contentResolver.openInputStream(source)
-                ?: error("Cannot open input stream")
-            input.use { stream ->
-                inspectZipStream(stream, context.cacheDir, ::inspectDatabaseFile)
+        runCatching { readBackup(source, null) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
+
+    private suspend fun readBackup(
+        source: Uri, staging: File?, entries: MutableMap<String, String>? = null,
+    ): BackupPreview {
+        val input = context.contentResolver.openInputStream(source) ?: error("Cannot open input stream")
+        return input.use {
+            readBackupArchive(it, context.cacheDir, ::inspectDatabaseFile, staging, context.filesDir, entries)
+        }
+    }
+
+    private fun rewriteAssetPaths(file: File, entries: Map<String, String>) {
+        SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            db.beginTransaction()
+            try {
+                db.rawQuery("SELECT id, uri, cover_image_path FROM books", null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(0)
+                        val uri = cursor.getString(1)
+                        val cover = cursor.getString(2)
+                        if (uri.startsWith(ASSET_PREFIX)) {
+                            val book = File(context.filesDir, entries.getValue(uri.removePrefix(ASSET_PREFIX)))
+                            db.execSQL("UPDATE books SET uri=? WHERE id=?", arrayOf<Any>(Uri.fromFile(book).toString(), id))
+                        }
+                        if (cover?.startsWith(ASSET_PREFIX) == true) {
+                            val image = File(context.filesDir, cover.removePrefix(ASSET_PREFIX))
+                            db.execSQL("UPDATE books SET cover_image_path=? WHERE id=?", arrayOf<Any>(image.absolutePath, id))
+                        }
+                    }
+                }
+                db.setTransactionSuccessful()
+            } finally {
+                db.endTransaction()
             }
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
     }
 
     private fun inspectDatabaseFile(dbFile: File): DbInspectionStats {
-        SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READONLY).use { db ->
-            check(db.version in 1..4) { "Unsupported backup database version" }
+        // This is always a disposable preview or staging copy. Never open the live database here.
+        val stats = SQLiteDatabase.openDatabase(dbFile.path, null, SQLiteDatabase.OPEN_READWRITE).use { db ->
+            check(db.version in 1..VALID_IDENTITY_HASHES.size) { "Unsupported backup database version" }
+            db.rawQuery("SELECT name FROM sqlite_master WHERE type IN ('trigger','view') OR " +
+                "(type='table' AND name NOT IN ('books','bookmarks','room_master_table','android_metadata'," +
+                "'sqlite_sequence') AND name NOT LIKE 'sqlite_stat%') LIMIT 1", null).use {
+                check(!it.moveToFirst()) { "Unexpected database objects" }
+            }
             db.rawQuery("SELECT identity_hash FROM room_master_table WHERE id = 42", null).use { cursor ->
-                check(cursor.moveToFirst() && cursor.getString(0) in VALID_IDENTITY_HASHES) {
+                check(cursor.moveToFirst() && cursor.getString(0) == VALID_IDENTITY_HASHES[db.version - 1]) {
                     "This is not a compatible BookMT backup"
                 }
             }
             db.rawQuery("PRAGMA integrity_check", null).use { cursor ->
                 check(cursor.moveToFirst() && cursor.getString(0) == "ok") { "Corrupt backup database" }
+            }
+            db.rawQuery("PRAGMA foreign_key_check", null).use {
+                check(!it.moveToFirst()) { "Broken bookmark references" }
             }
             val bookCount = db.rawQuery("SELECT COUNT(*) FROM books", null).use { cursor ->
                 if (cursor.moveToFirst()) cursor.getInt(0) else 0
@@ -206,24 +171,56 @@ class BackupManager @Inject constructor(
                 if (cursor.moveToFirst()) cursor.getInt(0) else 0
             }
             val referenced = mutableSetOf<String>()
-            db.rawQuery("SELECT uri, cover_image_path FROM books", null).use { cursor ->
+            db.rawQuery("SELECT id, uri, cover_image_path FROM books", null).use { cursor ->
                 while (cursor.moveToNext()) {
-                    for (idx in 0..1) {
-                        val value = if (cursor.isNull(idx)) null else cursor.getString(idx)
-                        if (value?.startsWith("bookmt-backup://") == true) {
-                            referenced += value.removePrefix("bookmt-backup://")
+                    val id = cursor.getLong(0)
+                    val value = cursor.getString(1)
+                    if (value.startsWith(ASSET_PREFIX)) {
+                        val relative = value.removePrefix(ASSET_PREFIX)
+                        check(BOOKS_ASSET_REGEX.matches(relative) && relative.startsWith("books/$id.")) {
+                            "Invalid book reference"
                         }
+                        referenced += relative
+                    } else {
+                        // Early backups stored document-provider URIs or local copies directly.
+                        val uri = Uri.parse(value)
+                        check((uri.scheme == "content" && !uri.authority.isNullOrBlank()) ||
+                            (uri.scheme == "file" && isOwnedPath(uri.path, "books"))) { "Invalid book path" }
+                    }
+                    val cover = cursor.getString(2)
+                    if (cover?.startsWith(ASSET_PREFIX) == true) {
+                        val relative = cover.removePrefix(ASSET_PREFIX)
+                        check(relative == "covers/$id.img") { "Invalid cover reference" }
+                        referenced += relative
+                    } else {
+                        check(cover.isNullOrBlank() || isOwnedPath(cover, "covers")) { "Invalid cover path" }
                     }
                 }
             }
-            return DbInspectionStats(
+            // An identity hash alone says nothing about the actual tables. Force Room to verify
+            // the schema and run any migrations here, before replacing the user's working copy.
+            db.execSQL("DROP TABLE room_master_table")
+            DbInspectionStats(
                 version = db.version,
                 bookCount = bookCount,
                 bookmarkCount = bookmarkCount,
                 referencedAssets = referenced,
             )
         }
+        val disposable = Room.databaseBuilder(context.applicationContext, BookMTDatabase::class.java, dbFile.absolutePath)
+            .addMigrations(BookMTDatabase.MIGRATION_1_2, BookMTDatabase.MIGRATION_2_3, BookMTDatabase.MIGRATION_3_4)
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
+            .build()
+        try {
+            disposable.openHelper.writableDatabase
+        } finally {
+            disposable.close()
+        }
+        return stats
     }
+
+    private fun isOwnedPath(path: String?, directory: String): Boolean =
+        path != null && File(path).canonicalFile.parentFile == File(context.filesDir, directory).canonicalFile
 
     private fun dataStoreFiles(): List<Pair<String, File>> {
         val dir = File(context.filesDir, "datastore")
@@ -244,157 +241,96 @@ class BackupManager @Inject constructor(
         const val DB_ENTRY = "database/bookmt.db"
         const val DATASTORE_DIR = "datastore"
         private const val PENDING_DIR = "pending-restore"
-        private const val MAX_BACKUP_BYTES = 4L * 1024 * 1024 * 1024
-        private val VALID_IDENTITY_HASHES = setOf(
+        private const val JOURNAL = "restore-transaction"
+        private const val READY = "ready"
+        private val ownedBook = Regex("books/[a-f0-9]{64}\\.[a-z0-9]+")
+
+        private val VALID_IDENTITY_HASHES = listOf(
             "aa0f6cfc7351c57ed761785a142e4a00",
             "e235dd67b0a52228c8e513074e295a72",
             "7b7f1e18ec37febebc293fd51bdc8bca",
             "3c59ddf71c72c97568a780ae409f55df",
         )
-        private val allowedEntries = setOf(
+        private val restoreMutex = Mutex()
+        private const val ASSET_PREFIX = "bookmt-backup://"
+        internal val allowedEntries = setOf(
             DB_ENTRY,
             "$DATASTORE_DIR/${Constants.SETTINGS_DATASTORE_NAME}.preferences_pb",
             "$DATASTORE_DIR/${Constants.APP_SETTINGS_DATASTORE_NAME}.preferences_pb",
         )
 
-        private val BOOKS_ASSET_REGEX = Regex("books/[0-9]+\\.[a-z0-9]+")
-        private val COVERS_ASSET_REGEX = Regex("covers/[0-9]+\\.img")
-        private val FONTS_ASSET_REGEX = Regex("fonts/[a-zA-Z0-9-]+\\.(ttf|otf)")
+        internal val BOOKS_ASSET_REGEX = Regex("books/[0-9]+\\.[a-z0-9]+")
+        internal val COVERS_ASSET_REGEX = Regex("covers/[0-9]+\\.img")
+        internal val FONTS_ASSET_REGEX = Regex("fonts/[a-zA-Z0-9-]+\\.(ttf|otf)")
 
         internal fun assetEntry(name: String): Boolean =
             BOOKS_ASSET_REGEX.matches(name) ||
                 COVERS_ASSET_REGEX.matches(name) ||
                 FONTS_ASSET_REGEX.matches(name)
 
-        internal fun inspectZipStream(
-            input: InputStream,
-            tempDir: File,
-            dbInspector: (File) -> DbInspectionStats,
-        ): BackupPreview {
-            val seen = mutableSetOf<String>()
-            var totalBytes = 0L
-            var packagedBooks = 0
-            var packagedCovers = 0
-            var packagedFonts = 0
-            var hasSettings = false
-            val tempDb = File.createTempFile("backup-inspect-", ".db", tempDir)
-            var hasDb = false
-            try {
-                ZipInputStream(input.buffered()).use { zip ->
-                    while (true) {
-                        val entry = zip.nextEntry ?: break
-                        if (entry.isDirectory) {
-                            zip.closeEntry()
-                            continue
-                        }
-                        val isAllowed = entry.name in allowedEntries
-                        val isAsset = assetEntry(entry.name)
-                        check(isAllowed || isAsset) { "Unknown backup entry: ${entry.name}" }
-                        check(seen.add(entry.name)) { "Duplicate backup entry: ${entry.name}" }
-                        check(seen.size <= 100_000) { "Too many backup entries" }
+        // The archive accepts only numeric book IDs. Hash names are generated locally.
+        private fun installable(entry: String) =
+            entry in allowedEntries || assetEntry(entry) || ownedBook.matches(entry)
 
-                        val buffer = ByteArray(8192)
-                        if (entry.name == DB_ENTRY) {
-                            hasDb = true
-                            tempDb.outputStream().use { out ->
-                                while (true) {
-                                    val count = zip.read(buffer)
-                                    if (count < 0) break
-                                    totalBytes += count
-                                    check(totalBytes <= MAX_BACKUP_BYTES) { "Backup is too large" }
-                                    out.write(buffer, 0, count)
-                                }
-                            }
-                        } else {
-                            while (true) {
-                                val count = zip.read(buffer)
-                                if (count < 0) break
-                                totalBytes += count
-                                check(totalBytes <= MAX_BACKUP_BYTES) { "Backup is too large" }
-                            }
-                            when {
-                                BOOKS_ASSET_REGEX.matches(entry.name) -> packagedBooks++
-                                COVERS_ASSET_REGEX.matches(entry.name) -> packagedCovers++
-                                FONTS_ASSET_REGEX.matches(entry.name) -> packagedFonts++
-                                entry.name.startsWith("$DATASTORE_DIR/") -> hasSettings = true
-                            }
-                        }
-                        zip.closeEntry()
-                    }
-                }
-                check(seen.isNotEmpty()) { "Backup file contained no recognizable data" }
-                val dbStats = if (hasDb) {
-                    dbInspector(tempDb).also { stats ->
-                        for (relative in stats.referencedAssets) {
-                            check(assetEntry(relative) && relative in seen) { "Missing book asset: $relative" }
-                        }
-                    }
-                } else {
-                    null
-                }
-                return BackupPreview(
-                    hasDatabase = hasDb,
-                    databaseVersion = dbStats?.version,
-                    bookCount = dbStats?.bookCount ?: 0,
-                    bookmarkCount = dbStats?.bookmarkCount ?: 0,
-                    packagedBooks = packagedBooks,
-                    packagedCovers = packagedCovers,
-                    packagedFonts = packagedFonts,
-                    hasSettings = hasSettings,
-                    totalUnpackedBytes = totalBytes,
-                )
-            } finally {
-                tempDb.delete()
-            }
-        }
+        internal fun needsRestore(context: Context) =
+            File(context.filesDir, PENDING_DIR).exists() || File(context.filesDir, JOURNAL).exists()
 
-        /** Recover interrupted installs before Room or DataStore can open any live file. */
-        fun applyPendingRestore(context: Context) {
+        /** Returns false after a safe rollback. An unsuccessful rollback must block library access. */
+        fun applyPendingRestore(context: Context): Boolean {
             val pending = File(context.filesDir, PENDING_DIR)
-            val transaction = RestoreTransaction(File(context.filesDir, "restore-transaction")) { entry ->
+            val transaction = RestoreTransaction(File(context.filesDir, JOURNAL)) { entry ->
                 when (entry) {
                     DB_ENTRY -> context.getDatabasePath(Constants.DATABASE_NAME)
                     "$DB_ENTRY-wal" -> File(context.getDatabasePath(Constants.DATABASE_NAME).path + "-wal")
                     "$DB_ENTRY-shm" -> File(context.getDatabasePath(Constants.DATABASE_NAME).path + "-shm")
                     "$DB_ENTRY-journal" -> File(context.getDatabasePath(Constants.DATABASE_NAME).path + "-journal")
                     else -> {
-                        require(entry in allowedEntries || assetEntry(entry)) { "Invalid restore journal entry" }
+                        require(installable(entry)) { "Invalid restore journal entry" }
                         File(context.filesDir, entry)
                     }
                 }
             }
             // Failure to recover is fatal: opening a partially restored database is unsafe.
-            val alreadyCommitted = transaction.recover()
-            if (!alreadyCommitted && !pending.isDirectory) return
-            if (!alreadyCommitted) {
-                val assets = pending.walkTopDown().filter { it.isFile }
-                    .map { it.relativeTo(pending).invariantSeparatorsPath }.filter(::assetEntry).toList()
-                val replacements = linkedMapOf<String, File?>()
-                for (entry in assets + allowedEntries) {
-                    val source = File(pending, entry)
-                    if (source.isFile) replacements[entry] = source
-                }
-                if (DB_ENTRY in replacements) {
-                    // Preserve sidecars in the rollback journal instead of deleting committed WAL data.
-                    replacements["$DB_ENTRY-wal"] = null
-                    replacements["$DB_ENTRY-shm"] = null
-                    replacements["$DB_ENTRY-journal"] = null
+            if (!transaction.recover()) {
+                if (!pending.isDirectory) return true
+                val ready = File(pending, READY)
+                // Consume permission before touching live files. Interrupted or legacy attempts
+                // without a fresh confirmation must never overwrite edits on a later launch.
+                if (!ready.isFile) {
+                    pending.deleteRecursively()
+                    return false
                 }
                 try {
+                    val entries = ready.readLines()
+                    check(ready.delete()) { "Cannot consume restore confirmation" }
+                    check(DB_ENTRY in entries || entries.any { it in allowedEntries })
+                    val replacements = linkedMapOf<String, File?>()
+                    for (entry in entries) {
+                        check(installable(entry) && entry !in replacements)
+                        val source = File(pending, entry)
+                        check(source.isFile) { "Missing staged file" }
+                        replacements[entry] = source
+                    }
+                    if (DB_ENTRY in replacements) {
+                        replacements["$DB_ENTRY-wal"] = null
+                        replacements["$DB_ENTRY-shm"] = null
+                        replacements["$DB_ENTRY-journal"] = null
+                    }
                     transaction.install(replacements)
                 } catch (error: Exception) {
-                    transaction.recover() // Do not continue startup if rollback could not finish.
-                    android.util.Log.e("BackupManager", "Restore rolled back; staged backup retained for retry", error)
-                    android.widget.Toast.makeText(context, com.TopMob.bookmt.R.string.backup_restore_rolled_back,
-                        android.widget.Toast.LENGTH_LONG).show()
-                    return
+                    transaction.recover()
+                    check(!ready.exists() || ready.delete()) { "Cannot cancel restore" }
+                    pending.deleteRecursively()
+                    android.util.Log.e("BackupManager", "Restore rolled back", error)
+                    return false
                 }
             }
             // Older backups can contain only settings or external book URIs. Never infer orphaned
             // books from missing ZIP entries; their current files may still be referenced by the DB.
             com.TopMob.bookmt.data.settings.AppSettingsDataStore.invalidateLanguageCache(context)
             com.TopMob.bookmt.data.settings.AppearanceLaunchCache.invalidate(context)
-            if (pending.deleteRecursively()) transaction.finish()
+            if (!pending.exists() || pending.deleteRecursively()) transaction.finish()
+            return true
         }
     }
 }

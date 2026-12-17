@@ -20,6 +20,7 @@ class DiskBookCacheTest {
             writer.finish("Книга", "Автор", TableOfContents(listOf(TocEntry("Глава", 0))))
         }
         val content = cache.read(key)!!
+        cache.clearUnused()
         assertTrue(content.chapters is ChapterCollection)
         assertEquals(text.length, content.totalLength)
         assertEquals(text, content.chapters.joinToString("") { it.text })

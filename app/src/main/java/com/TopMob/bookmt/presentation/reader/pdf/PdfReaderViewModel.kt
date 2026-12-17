@@ -4,7 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
-import android.net.Uri
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
@@ -97,7 +98,7 @@ class PdfReaderViewModel @Inject constructor(
                 mutable.update { it.copy(book = book) }
                 val file = withContext(dispatchers.io) {
                     mutex.withLock {
-                        val parsedUri = Uri.parse(book.uri)
+                        val parsedUri = book.uri.toUri()
                         val resolved = if (parsedUri.scheme == "file" && parsedUri.path != null && File(parsedUri.path!!).isFile) {
                             File(parsedUri.path!!)
                         } else {
@@ -257,8 +258,10 @@ class PdfReaderViewModel @Inject constructor(
                             // Bound bitmap memory, including unusually tall or wide pages.
                             val maxDimension = maxOf(source.width, source.height).coerceAtLeast(1)
                             val scale = minOf(2f, 2048f / maxDimension)
-                            val bitmap = Bitmap.createBitmap((source.width * scale).toInt().coerceAtLeast(1),
-                                (source.height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                            val bitmap = createBitmap(
+                                (source.width * scale).toInt().coerceAtLeast(1),
+                                (source.height * scale).toInt().coerceAtLeast(1),
+                            )
                             try {
                                 bitmap.eraseColor(Color.WHITE)
                                 source.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -316,13 +319,14 @@ class PdfReaderViewModel @Inject constructor(
             mutable.update { it.copy(searchBusy = true) }
             try {
                 val results = withContext(dispatchers.io) {
-                    pdfBoxMutex.withLock {
-                        val session = ensurePdfSessionLocked() ?: return@withLock emptyList()
-                        PdfDocumentHelper.searchPages(
-                            pageCount = pageCount,
-                            query = trimmed,
-                            maxResults = PdfDocumentHelper.MAX_SEARCH_RESULTS,
-                        ) { pageIndex ->
+                    PdfDocumentHelper.searchPages(
+                        pageCount = pageCount,
+                        query = trimmed,
+                        maxResults = PdfDocumentHelper.MAX_SEARCH_RESULTS,
+                    ) { pageIndex ->
+                        // Yield between pages to visible-page requests and cancelled searches.
+                        pdfBoxMutex.withLock {
+                            val session = ensurePdfSessionLocked() ?: return@withLock ""
                             getOrExtractPageTextLocked(session, pageIndex)
                         }
                     }

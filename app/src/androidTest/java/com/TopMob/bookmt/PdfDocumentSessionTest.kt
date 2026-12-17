@@ -2,6 +2,8 @@ package com.TopMob.bookmt
 
 import androidx.test.platform.app.InstrumentationRegistry
 import com.TopMob.bookmt.data.pdf.PdfDocumentHelper
+import com.TopMob.bookmt.data.pdf.PdfDocumentSession
+import com.tom_roush.pdfbox.cos.COSName
 import com.TopMob.bookmt.data.pdf.PdfOpenResult
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
@@ -20,6 +22,51 @@ import org.junit.Test
 import java.io.File
 
 class PdfDocumentSessionTest {
+    @Test(timeout = 15_000)
+    fun circularOutlineStopsAtRepeatedItem() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PdfDocumentHelper.ensureInitialized(context)
+        val doc = PDDocument()
+        PdfDocumentSession(doc).use { session ->
+            val page = PDPage()
+            doc.addPage(page)
+            val root = PDDocumentOutline()
+            val item = PDOutlineItem().apply {
+                title = "First"
+                destination = PDPageFitDestination().also { it.page = page }
+            }
+            root.addLast(item)
+            doc.documentCatalog.documentOutline = root
+            item.cosObject.setItem(COSName.NEXT, item.cosObject)
+            assertEquals(listOf("First"), session.extractOutline().map { it.title })
+        }
+    }
+
+    @Test
+    fun opensAes256WithPasswordWithoutCertificateLibraries() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        PdfDocumentHelper.ensureInitialized(context)
+        org.junit.Assert.assertThrows(ClassNotFoundException::class.java) {
+            Class.forName("org.bouncycastle.est.jcajce.JcaJceUtils", false, context.classLoader)
+        }
+        val file = File.createTempFile("session-aes-", ".pdf", context.cacheDir)
+        try {
+            PDDocument().use { doc ->
+                doc.addPage(PDPage())
+                doc.protect(StandardProtectionPolicy("owner", "pass", AccessPermission()).apply {
+                    encryptionKeyLength = 256
+                    isPreferAES = true
+                })
+                doc.save(file)
+            }
+            assertTrue(PdfDocumentHelper.openDocument(context, file) is PdfOpenResult.PasswordRequired)
+            val opened = PdfDocumentHelper.openDocument(context, file, "pass") as PdfOpenResult.Opened
+            opened.session.use { assertEquals(1, it.pageCount) }
+        } finally {
+            file.delete()
+        }
+    }
+
 
     @Test
     fun openExtractSearchOutlineAndDecryptPdf() = runBlocking {

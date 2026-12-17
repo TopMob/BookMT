@@ -2,6 +2,7 @@ package com.TopMob.bookmt.data.storage
 
 import android.content.Context
 import com.TopMob.bookmt.core.common.DispatcherProvider
+import com.TopMob.bookmt.data.reader.DiskBookCache
 import com.TopMob.bookmt.presentation.reader.ReaderPageCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.withContext
@@ -43,15 +44,14 @@ class AppStorageManager @Inject constructor(
                     directorySize(File(filesDir, "fonts")),
                 ttsModelsBytes = directorySize(File(filesDir, "tts_teratts_models")) +
                     directorySize(File(filesDir, "tts_models")),
-                readingCacheBytes = directorySize(cacheDir),
+                readingCacheBytes = directorySize(File(cacheDir, "reader-documents")),
             )
 
         internal fun clearReadingCache(cacheDir: File): Long {
-            val before = directorySize(cacheDir)
-            cacheDir.listFiles()?.forEach { child ->
-                child.deleteRecursively()
-            }
-            return (before - directorySize(cacheDir)).coerceAtLeast(0L)
+            val documents = File(cacheDir, "reader-documents")
+            val before = directorySize(documents)
+            DiskBookCache(documents).clearUnused()
+            return (before - directorySize(documents)).coerceAtLeast(0L)
         }
 
         private fun directorySize(dir: File): Long {

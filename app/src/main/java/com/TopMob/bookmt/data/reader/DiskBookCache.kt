@@ -9,17 +9,28 @@ import java.util.UUID
 /** Versioned, disposable content cache. Originals and user data never live here. */
 class DiskBookCache(private val root: File) {
     fun key(source: File, format: BookFormat): String = hash("$CACHE_VERSION|$REVISION|${source.canonicalPath}|${source.length()}|${source.lastModified()}|$format")
-    fun read(key: String): BookContent? = runCatching { readDocument(File(root, key), key) }.getOrNull()
+    fun read(key: String): BookContent? = synchronized(live) {
+        runCatching { readDocument(File(root, key), key) }.getOrNull()
+    }
+
+    /** Active books can still need blocks and illustrations that have never been read. */
+    fun clearUnused() = synchronized(live) {
+        live.removeAll { it.get() == null }
+        val pinned = live.mapNotNull { it.get()?.cacheKey }.toSet()
+        root.listFiles()?.forEach { entry ->
+            if (entry.isDirectory && !entry.name.startsWith('.') && entry.name !in pinned) {
+                entry.deleteRecursively()
+            }
+        }
+    }
     fun pin(content: BookContent) { synchronized(live) { live += java.lang.ref.WeakReference(content) } }
     fun writer(key: String): Writer {
         check(root.isDirectory || root.mkdirs()) { "Cannot create reading cache" }
         return Writer(File(root, ".$key-${UUID.randomUUID()}.tmp"), File(root, key), key)
     }
-    fun prune(activeKey: String, maxBytes: Long = 512L * 1024 * 1024) {
-        val pinned = synchronized(live) {
-            live.removeAll { it.get() == null }
-            live.mapNotNull { it.get()?.cacheKey }.toSet() + activeKey
-        }
+    fun prune(activeKey: String, maxBytes: Long = 512L * 1024 * 1024) = synchronized(live) {
+        live.removeAll { it.get() == null }
+        val pinned = live.mapNotNull { it.get()?.cacheKey }.toSet() + activeKey
         root.listFiles()?.filter { it.isDirectory && it.name.startsWith('.') &&
             System.currentTimeMillis() - it.lastModified() > 60 * 60 * 1000 }?.forEach { it.deleteRecursively() }
         val entries = root.listFiles()?.filter { it.isDirectory && !it.name.startsWith('.') }?.sortedBy { it.lastModified() }.orEmpty()
@@ -106,10 +117,12 @@ class DiskBookCache(private val root: File) {
                 targets.forEach { (id, offset) -> out.string(id); out.writeInt(offset) }
             }
             File(staging, "size.bytes").writeText((bytesWritten + File(staging, "index.bin").length()).toString())
-            if (destination.exists()) check(destination.deleteRecursively()) { "Cannot replace stale cache" }
-            check(staging.renameTo(destination)) { "Cannot commit reading cache" }
-            committed = true
-            return readDocument(destination, key)
+            return synchronized(live) {
+                if (destination.exists()) check(destination.deleteRecursively()) { "Cannot replace stale cache" }
+                check(staging.renameTo(destination)) { "Cannot commit reading cache" }
+                committed = true
+                readDocument(destination, key)
+            }
         }
         override fun close() { if (!committed) staging.deleteRecursively() }
     }

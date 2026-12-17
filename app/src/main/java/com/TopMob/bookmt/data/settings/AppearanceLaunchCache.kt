@@ -1,6 +1,7 @@
 package com.TopMob.bookmt.data.settings
 
 import android.content.Context
+import androidx.core.content.edit
 import com.TopMob.bookmt.domain.model.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -17,33 +18,36 @@ object AppearanceLaunchCache {
             "light" to value.lastLightTheme.name, "dark" to value.lastDarkTheme.name,
             "inherit" to value.readerFollowsApp.toString())
         val custom = value.customColors.sanitized()
-        val colorsChanged = !prefs.contains("custom_bg") ||
-            prefs.getInt("custom_bg", 0) != custom.backgroundArgb ||
-            prefs.getInt("custom_text", 0) != custom.textArgb ||
-            prefs.getInt("custom_accent", 0) != custom.accentArgb
-        if (prefs.getInt("ui_version", 0) != 2 || names.any { (key, name) -> prefs.getString(key, null) != name } || colorsChanged) {
-            prefs.edit().putInt("ui_version", 2)
-                .putInt("custom_bg", custom.backgroundArgb)
-                .putInt("custom_text", custom.textArgb)
-                .putInt("custom_accent", custom.accentArgb)
-                .also { editor -> names.forEach { (key, name) -> editor.putString(key, name) } }
-                .apply()
+        val cached = prefs.all
+        if (cached["ui_version"] != 2 || names.any { (key, name) -> cached[key] != name } ||
+            cached["custom_bg"] != custom.backgroundArgb || cached["custom_text"] != custom.textArgb ||
+            cached["custom_accent"] != custom.accentArgb
+        ) {
+            prefs.edit {
+                putInt("ui_version", 2)
+                putInt("custom_bg", custom.backgroundArgb)
+                putInt("custom_text", custom.textArgb)
+                putInt("custom_accent", custom.accentArgb)
+                names.forEach { (key, name) -> putString(key, name) }
+            }
         }
     }
 
     fun read(context: Context): AppearanceSettings {
         val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
-        val app = if (prefs.getInt("ui_version", 0) == 2) prefs.getString("app", null) else null
+        // Old or malformed cache values must not throw ClassCastException before the first frame.
+        val cached = prefs.all
+        val app = if (cached["ui_version"] == 2) cached["app"] as? String else null
         if (app != null) return AppearanceSettings(
             appTheme = AppThemeMode.entries.firstOrNull { it.name == app } ?: AppThemeMode.SYSTEM,
-            motion = MotionMode.entries.firstOrNull { it.name == prefs.getString("motion", null) } ?: MotionMode.SYSTEM,
-            lastLightTheme = ReaderTheme.entries.firstOrNull { it.name == prefs.getString("light", null) } ?: ReaderTheme.DAY,
-            lastDarkTheme = ReaderTheme.entries.firstOrNull { it.name == prefs.getString("dark", null) } ?: ReaderTheme.NIGHT,
-            readerFollowsApp = prefs.getString("inherit", "true") != "false",
+            motion = MotionMode.entries.firstOrNull { it.name == cached["motion"] } ?: MotionMode.SYSTEM,
+            lastLightTheme = ReaderTheme.entries.firstOrNull { it.name == cached["light"] } ?: ReaderTheme.DAY,
+            lastDarkTheme = ReaderTheme.entries.firstOrNull { it.name == cached["dark"] } ?: ReaderTheme.NIGHT,
+            readerFollowsApp = cached["inherit"] != "false",
             customColors = CustomThemeColors(
-                backgroundArgb = prefs.getInt("custom_bg", CustomThemeColors.DEFAULT_BACKGROUND),
-                textArgb = prefs.getInt("custom_text", CustomThemeColors.DEFAULT_TEXT),
-                accentArgb = prefs.getInt("custom_accent", CustomThemeColors.DEFAULT_ACCENT),
+                backgroundArgb = cached["custom_bg"] as? Int ?: CustomThemeColors.DEFAULT_BACKGROUND,
+                textArgb = cached["custom_text"] as? Int ?: CustomThemeColors.DEFAULT_TEXT,
+                accentArgb = cached["custom_accent"] as? Int ?: CustomThemeColors.DEFAULT_ACCENT,
             ),
         ).sanitized()
         // One-time bootstrap for pre-comfort installations; a timeout is never persisted as a choice.
@@ -54,6 +58,7 @@ object AppearanceLaunchCache {
     }
 
     fun invalidate(context: Context) {
+        // Restore must observe a failed synchronous commit before it clears the journal.
         check(context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit().clear().commit()) {
             "Cannot invalidate restored appearance cache"
         }

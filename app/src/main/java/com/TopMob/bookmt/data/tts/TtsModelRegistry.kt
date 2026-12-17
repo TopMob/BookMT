@@ -526,27 +526,22 @@ class TtsModelRegistry @Inject constructor(
             for (key in obj.keys()) {
                 val sid = obj.optInt(key, -1)
                 if (sid < 0) continue
-                val lower = key.lowercase(Locale.ROOT)
-                if (femaleSid < 0 && (lower.contains("_f") || lower.startsWith("af_") || lower.startsWith("bf_") || lower.contains("female"))) {
-                    femaleSid = sid
-                }
-                if (maleSid < 0 && (lower.contains("_m") || lower.startsWith("am_") || lower.startsWith("bm_") || lower.contains("male"))) {
-                    maleSid = sid
+                when (voiceRoleHint(key)) {
+                    SpeakerRole.FEMALE_CHARACTER -> if (femaleSid < 0) femaleSid = sid
+                    SpeakerRole.MALE_CHARACTER -> if (maleSid < 0) maleSid = sid
+                    else -> Unit
                 }
             }
-            (if (femaleSid >= 0) femaleSid else 0) to (if (maleSid >= 0) maleSid else 1)
+            val female = if (femaleSid >= 0) femaleSid else if (maleSid == 0) 1 else 0
+            val male = if (maleSid >= 0) maleSid else if (female == 1) 0 else 1
+            female to male
         }.getOrDefault(0 to 1)
     }
 
     private fun inferVoiceRoles(name: String, singleModel: Boolean): Set<SpeakerRole> {
-        val lower = name.lowercase(Locale.ROOT)
-        val femaleHints = listOf("irina", "female", "natasha", "ksenia", "alba", "amy", "lessac", "cori", "woman")
-        val maleHints = listOf("ruslan", "dmitri", "denis", "artem", "male", "aidar", "ryan", "alan", "joe", "man")
-        val isFemale = femaleHints.any { lower.contains(it) }
-        val isMale = maleHints.any { lower.contains(it) }
+        val hint = voiceRoleHint(name)
         return when {
-            isFemale && !isMale -> setOf(SpeakerRole.NARRATOR, SpeakerRole.FEMALE_CHARACTER)
-            isMale && !isFemale -> setOf(SpeakerRole.NARRATOR, SpeakerRole.MALE_CHARACTER)
+            hint != null -> setOf(SpeakerRole.NARRATOR, hint)
             singleModel -> setOf(SpeakerRole.NARRATOR, SpeakerRole.FEMALE_CHARACTER, SpeakerRole.MALE_CHARACTER)
             else -> setOf(SpeakerRole.NARRATOR)
         }
@@ -735,5 +730,21 @@ class TtsModelRegistry @Inject constructor(
             "unicode_indexer.bin",
             "voice.bin",
         )
+    }
+}
+
+private val voiceNameSeparator = Regex("[^a-z0-9]+")
+private val femaleLabels = setOf("irina", "female", "natasha", "ksenia", "alba", "amy", "lessac", "cori", "woman", "af", "bf")
+private val maleLabels = setOf("ruslan", "dmitri", "denis", "artem", "male", "aidar", "ryan", "alan", "joe", "man", "am", "bm")
+private val voiceTag = Regex("[fm][0-9]*")
+
+internal fun voiceRoleHint(name: String): SpeakerRole? {
+    val labels = name.lowercase(Locale.ROOT).split(voiceNameSeparator)
+    val female = labels.any { it in femaleLabels || (it.startsWith('f') && voiceTag.matches(it)) }
+    val male = labels.any { it in maleLabels || (it.startsWith('m') && voiceTag.matches(it)) }
+    return when {
+        female == male -> null
+        female -> SpeakerRole.FEMALE_CHARACTER
+        else -> SpeakerRole.MALE_CHARACTER
     }
 }

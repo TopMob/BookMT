@@ -21,7 +21,7 @@ class RestoreTransactionTest {
         val source = file("staging/database", "new database")
         val asset = file("staging/book", "new book")
         val replacements = linkedMapOf("book" to asset, "database" to source,
-            "database-wal" to null, "preferences" to source)
+            "database-wal" to null, "preferences" to file("staging/preferences", "new preferences"))
         assertThrows(IOException::class.java) {
             transaction().install(replacements) { if (it == 3) throw IOException("disk full") }
         }
@@ -29,7 +29,7 @@ class RestoreTransactionTest {
         assertEquals("committed positions", wal.readText())
         assertEquals("old preferences", prefs.readText())
         assertFalse(File(temporary.root, "live/book").exists())
-        assertEquals("new database", source.readText())
+        assertFalse(source.exists())
         assertFalse(File(temporary.root, "journal").exists())
     }
 
@@ -47,7 +47,7 @@ class RestoreTransactionTest {
         assertFalse(transaction().recover())
         assertEquals("old database", db.readText())
         assertEquals("old WAL", wal.readText())
-        assertTrue(source.isFile)
+        assertFalse(source.exists())
         assertFalse(transaction().recover())
     }
 

@@ -11,6 +11,24 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 class Fb2ZipTest {
+    @Test fun expansionLimitIncludesSkippedEntriesAndSelectedBook() {
+        val out = ByteArrayOutputStream()
+        ZipOutputStream(out).use { zip ->
+            zip.putNextEntry(ZipEntry("cover.jpg"))
+            zip.write(ByteArray(20))
+            zip.putNextEntry(ZipEntry("book.fb2"))
+            zip.write(ByteArray(10))
+        }
+        val bytes = out.toByteArray()
+        assertEquals(10, openFb2Stream(bytes.inputStream(), 30).use { it.readBytes().size })
+        org.junit.Assert.assertThrows(BookParseException::class.java) {
+            openFb2Stream(bytes.inputStream(), 29).use { it.readBytes() }
+        }
+        org.junit.Assert.assertThrows(BookParseException::class.java) {
+            openFb2Stream(bytes.inputStream(), 19)
+        }
+    }
+
 
     @Test
     fun detectsFb2ZipFormatAndStripsExtension() {

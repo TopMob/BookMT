@@ -18,10 +18,21 @@ class SpeechTextNormalizerTest {
         val normalized = SpeechTextNormalizer.normalize("Глава IV: в 1984 г. рост составил 25% и т.д.[1]")
         assertEquals("ru", normalized.language)
         assertTrue(normalized.text.contains("Глава четыре"))
-        assertTrue(normalized.text.contains("одна тысяча девятьсот восемьдесят четыре года"))
+        assertTrue(normalized.text.contains("тысяча девятьсот восемьдесят четвёртом году"))
         assertTrue(normalized.text.contains("двадцать пять процентов"))
         assertTrue(normalized.text.contains("и так далее"))
         assertTrue(!normalized.text.contains("[1]"))
+    }
+
+    @Test
+    fun expressionsRemainWhole() {
+        assertEquals("Цена одна тысяча пятьсот рублей.", SpeechTextNormalizer.normalize("Цена 1\u00a0500 ₽.").text)
+        assertEquals("На столе две книги.", SpeechTextNormalizer.normalize("На столе 2 книги.").text)
+        assertEquals("В комнате плюс двадцать градусов.", SpeechTextNormalizer.normalize("В комнате +20 градусов.").text)
+        assertEquals("Время десять ноль пять, дата двенадцатое марта две тысячи двадцать четвёртого года.",
+            SpeechTextNormalizer.normalize("Время 10:05, дата 12.03.2024.").text)
+        assertEquals("В две тысячи третьем году.", SpeechTextNormalizer.normalize("В 2003 г.").text)
+        assertEquals("один рубль.", SpeechTextNormalizer.normalize("1 руб.").text)
     }
 
     @Test

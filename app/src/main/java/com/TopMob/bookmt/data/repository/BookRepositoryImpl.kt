@@ -58,53 +58,57 @@ class BookRepositoryImpl(
         fileName: String,
         mimeType: String?,
     ): Resource<Book> = withContext(dispatchers.io) {
-        var newStoredUri: String? = null
-        var newCover: String? = null
-        try {
-            // Avoid duplicates: a book already imported from this URI is returned as-is.
-            bookDao.getByUri(uri)?.let { return@withContext Resource.Success(it.toDomain()) }
+        // A content-addressed file can also belong to a concurrent import or deletion.
+        // Keep publication, Room insertion and failure cleanup in the same critical section.
+        assets.withAssetLock {
+            var newStoredUri: String? = null
+            var newCover: String? = null
+            try {
+                // Avoid duplicates: a book already imported from this URI is returned as-is.
+                bookDao.getByUri(uri)?.let { return@withAssetLock Resource.Success(it.toDomain()) }
 
-            val parser = parserFactory.parserFor(fileName, mimeType)
-                ?: return@withContext Resource.Error(
-                    IllegalArgumentException("Unsupported format for $fileName"),
-                )
+                val parser = parserFactory.parserFor(fileName, mimeType)
+                    ?: return@withAssetLock Resource.Error(
+                        IllegalArgumentException("Unsupported format for $fileName"),
+                    )
 
-            val storedUri = assets.copyBookToStorage(uri, parser.format)
-            bookDao.getByUri(storedUri)?.let { return@withContext Resource.Success(it.toDomain()) }
-            newStoredUri = storedUri
-            val metadata = openStream(storedUri).use { parser.parseMetadata(it, fileName) }
-            val cover = assets.saveCoverImage(metadata.coverImageBytes)
-            newCover = cover
+                val storedUri = assets.copyBookToStorage(uri, parser.format)
+                bookDao.getByUri(storedUri)?.let { return@withAssetLock Resource.Success(it.toDomain()) }
+                newStoredUri = storedUri
+                val metadata = openStream(storedUri).use { parser.parseMetadata(it, fileName) }
+                val cover = assets.saveCoverImage(metadata.coverImageBytes)
+                newCover = cover
 
-            val entity = Book(
-                uri = storedUri,
-                coverImagePath = cover,
-                title = metadata.title,
-                description = metadata.description,
-                author = metadata.author,
-                series = metadata.series,
-                seriesNumber = metadata.seriesNumber,
-                format = parser.format.takeIf { it != BookFormat.UNKNOWN }
-                    ?: BookFormat.fromFileName(fileName),
-                addedTimestamp = now(),
-                fileSizeBytes = if (storedUri.startsWith("file:")) {
-                    Uri.parse(storedUri).path?.let { File(it).length() } ?: 0L
-                } else {
-                    fileSizeOf(uri)
-                },
-            ).toEntity()
+                val entity = Book(
+                    uri = storedUri,
+                    coverImagePath = cover,
+                    title = metadata.title,
+                    description = metadata.description,
+                    author = metadata.author,
+                    series = metadata.series,
+                    seriesNumber = metadata.seriesNumber,
+                    format = parser.format.takeIf { it != BookFormat.UNKNOWN }
+                        ?: BookFormat.fromFileName(fileName),
+                    addedTimestamp = now(),
+                    fileSizeBytes = if (storedUri.startsWith("file:")) {
+                        Uri.parse(storedUri).path?.let { File(it).length() } ?: 0L
+                    } else {
+                        fileSizeOf(uri)
+                    },
+                ).toEntity()
 
-            val id = bookDao.insert(entity)
-            val saved = (bookDao.getById(id) ?: bookDao.getByUri(storedUri))?.toDomain()
-                ?: return@withContext Resource.Error(IllegalStateException("Insert failed"))
-            Resource.Success(saved)
-        } catch (t: Throwable) {
-            withContext(kotlinx.coroutines.NonCancellable) {
-                assets.deleteUnreferencedCover(newCover)
-                newStoredUri?.let { assets.deleteOwnedBookIfUnreferenced(it) }
+                val id = bookDao.insert(entity)
+                if (id == -1L) assets.deleteUnreferencedCover(newCover)
+                val saved = bookDao.getByUri(storedUri)?.toDomain() ?: error("Insert failed")
+                Resource.Success(saved)
+            } catch (t: Throwable) {
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    assets.deleteUnreferencedCover(newCover)
+                    newStoredUri?.let { assets.deleteOwnedBookIfUnreferenced(it) }
+                }
+                if (t is CancellationException) throw t
+                Resource.Error(t)
             }
-            if (t is CancellationException) throw t
-            Resource.Error(t)
         }
     }
 

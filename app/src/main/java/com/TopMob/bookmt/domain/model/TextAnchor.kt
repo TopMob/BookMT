@@ -66,48 +66,50 @@ object TextAnchors {
                 if (normalized(actualAfter) == after && normalized(actualBefore) == before) return matched(offset)
             }
         }
-        val near = content.chapterIndexAt(bound)
-        val candidates = (matchingSource + (near - 2..near + 2).filter { it in content.chapters.indices }).distinct()
         val needles = listOf(after to true, after.take(48) to true, after.take(24) to true,
             before to false, before.takeLast(24) to false).distinct().filter { it.first.length >= 8 }
-        fun search(indices: Iterable<Int>): Resolution? {
-            if (needles.isEmpty()) return null
-            val allMatches = Array(needles.size) { linkedSetOf<Int>() }
-            val contextualMatches = Array(needles.size) { linkedSetOf<Int>() }
-            for (index in indices) {
-                val d = checkNotNull(content.descriptor(index))
-                val base = maxOf(0, d.startOffset - 128)
-                val text = range(content, base, minOf(content.totalLength, d.startOffset + d.length + 128))
-                val positions = ArrayList<Int>(text.length)
-                val clean = buildString { text.forEachIndexed { i, c -> if (!c.isWhitespace() && c != '\uFFFC' && c != '\u00AD') { append(c); positions += i } } }
-                for ((needleIndex, pair) in needles.withIndex()) {
-                    val (needle, usingAfter) = pair
-                    var cursor = 0
-                    while (cursor < clean.length) {
-                        val match = clean.indexOf(needle, cursor)
-                        if (match < 0) break
-                        val local = if (usingAfter) positions[match] else positions[(match + needle.length - 1).coerceAtMost(positions.lastIndex)] + 1
-                        val offset = base + local
-                        val contextMatches = if (usingAfter) before.isEmpty() || clean.substring(0, match).endsWith(before.takeLast(24))
-                        else after.isEmpty() || clean.substring(match + needle.length).startsWith(after.take(24))
-                        allMatches[needleIndex] += offset
-                        if (contextMatches) contextualMatches[needleIndex] += offset
-                        cursor = match + 1
+        if (needles.isEmpty()) return Resolution(bound, false)
+        // A nearby match can be a copy. Rank all two-sided matches before any single-sided one.
+        // Keep at most two offsets per needle: only uniqueness matters.
+        val allMatches = Array(needles.size) { linkedSetOf<Int>() }
+        val contextualMatches = Array(needles.size) { linkedSetOf<Int>() }
+        for (index in content.chapters.indices) {
+            val d = checkNotNull(content.descriptor(index))
+            val base = maxOf(0, d.startOffset - 128)
+            val text = range(content, base, minOf(content.totalLength, d.startOffset + d.length + 128))
+            val positions = IntArray(text.length)
+            val clean = buildString {
+                text.forEachIndexed { i, c ->
+                    if (!c.isWhitespace() && c != '\uFFFC' && c != '\u00AD') {
+                        positions[length] = i
+                        append(c)
                     }
                 }
             }
-            for (needleIndex in needles.indices) {
-                if (contextualMatches[needleIndex].size == 1) return matched(contextualMatches[needleIndex].single())
-                // A sufficiently long unique quote survives inserted headings even when adjacent
-                // context changes. Repeated quotes are left unresolved instead of silently guessing.
-                if (allMatches[needleIndex].size == 1 && needles[needleIndex].first.length >= 24) return matched(allMatches[needleIndex].single())
+            for ((needleIndex, pair) in needles.withIndex()) {
+                val (needle, usingAfter) = pair
+                var cursor = 0
+                while (cursor < clean.length && contextualMatches[needleIndex].size < 2) {
+                    val match = clean.indexOf(needle, cursor)
+                    if (match < 0) break
+                    val local = if (usingAfter) positions[match] else positions[match + needle.length - 1] + 1
+                    val offset = base + local
+                    val contextMatches = if (usingAfter) {
+                        val prefix = before.takeLast(24)
+                        clean.startsWith(prefix, match - prefix.length)
+                    } else clean.startsWith(after.take(24), match + needle.length)
+                    if (allMatches[needleIndex].size < 2) allMatches[needleIndex] += offset
+                    if (contextMatches) contextualMatches[needleIndex] += offset
+                    cursor = match + 1
+                }
             }
-            return null
         }
-        search(candidates)?.let { return it }
-        val candidateSet = candidates.toSet()
-        val remainder = content.chapters.indices.filterNot { it in candidateSet }
-        search(remainder)?.let { return it }
+        for (matches in contextualMatches) {
+            if (matches.size == 1) return matched(matches.single())
+        }
+        for (i in needles.indices) {
+            if (allMatches[i].size == 1 && needles[i].first.length >= 24) return matched(allMatches[i].single())
+        }
         return Resolution(bound, false)
     }
 }

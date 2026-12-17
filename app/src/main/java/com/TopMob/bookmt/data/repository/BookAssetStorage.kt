@@ -25,7 +25,6 @@ internal class BookAssetStorage(
     private val bookDao: BookDao,
 ) {
     private val assetMutex = Mutex()
-    private val offlineMutex = Mutex()
     private val checkedFb2Covers = mutableSetOf<String>()
 
     suspend fun copyBookToStorage(sourceUri: String, format: BookFormat): String {
@@ -40,7 +39,7 @@ internal class BookAssetStorage(
 
     suspend fun ensureOwnedCopy(book: Book): Book {
         val directory = storageDir ?: return book
-        return offlineMutex.withLock {
+        return assetMutex.withLock {
             val current = bookDao.getById(book.id)?.toDomain() ?: error("Book not found")
             val source = Uri.parse(current.uri)
             val owned = source.scheme == "file" && source.path?.let {
@@ -134,6 +133,7 @@ internal class BookAssetStorage(
             file.writeBytes(nonNullBytes)
             file.absolutePath
         } catch (_: Exception) {
+            file.delete()
             null
         }
     }

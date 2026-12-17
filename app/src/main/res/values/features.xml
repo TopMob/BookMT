@@ -52,6 +52,7 @@
     <string name="folder_scan_title">Scan local folder</string>
     <string name="folder_scan_hint">Find and import EPUB, FB2, FB2.ZIP, PDF, TXT, and Markdown books</string>
     <string name="folder_scan_searching">Scanning folder…</string>
+    <string name="folder_scan_limited">Partial scan. Imported %1$d, already in library %2$d. Select a smaller subfolder.</string>
     <string name="folder_scan_done">Imported: %1$d · Already in library: %2$d</string>
     <string name="folder_scan_empty">No supported books found in the selected folder</string>
     <string name="folder_scan_cancelled">Folder scan cancelled</string>

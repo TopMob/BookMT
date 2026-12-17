@@ -6,6 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StreamingReaderTest {
+    @Test fun markdownMetadataIgnoresOversizedLinesAndRecognizesBom() = runTest {
+        val parser = MarkdownBookParser(com.TopMob.bookmt.core.common.DefaultDispatcherProvider())
+        val huge = "# " + "x".repeat(1_000_000)
+        assertEquals("Глава", parser.parseMetadata(("$huge\r\n## Глава").byteInputStream(), "test.md").title)
+        assertEquals("Книга", parser.parseMetadata("\uFEFF# Книга\n".byteInputStream(), "test.md").title)
+        assertEquals("test", parser.parseMetadata(huge.byteInputStream(), "test.md").title)
+    }
+
     @Test fun lateCp1251AndLongLinesDoNotRequireWholeBookBuffer() = runTest {
         val text = "a".repeat(100_000) + " Русский текст\r\nПоследняя строка"
         val parts = mutableListOf<StreamingTextSource.Fragment>()

@@ -20,7 +20,7 @@ import javax.inject.Inject
 data class LibrarySummary(val count: Int, val finished: Int, val reading: Int, val size: Long, val time: Long, val top: List<Book>)
 
 sealed interface FolderScanEvent {
-    data class Completed(val imported: Int, val alreadyInLibrary: Int, val failedCount: Int) : FolderScanEvent
+    data class Completed(val imported: Int, val alreadyInLibrary: Int, val failedCount: Int, val limited: Boolean) : FolderScanEvent
     data object Empty : FolderScanEvent
     data object Cancelled : FolderScanEvent
 }
@@ -82,7 +82,7 @@ class LibrarySettingsViewModel @Inject constructor(
         folderScanJob = viewModelScope.launch {
             try {
                 val result = imports.scanFolder(treeUri)
-                if (result.found == 0) {
+                if (result.found == 0 && !result.limited) {
                     _folderScanEvents.send(FolderScanEvent.Empty)
                 } else {
                     _folderScanEvents.send(
@@ -90,6 +90,7 @@ class LibrarySettingsViewModel @Inject constructor(
                             imported = result.imported,
                             alreadyInLibrary = result.alreadyInLibrary,
                             failedCount = result.failures.size,
+                            limited = result.limited,
                         ),
                     )
                 }

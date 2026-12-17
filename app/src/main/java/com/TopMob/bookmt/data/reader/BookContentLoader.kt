@@ -67,9 +67,12 @@ internal class BookContentLoader(
                 oldMarks.any { it.contentRevision != parsed.revision }) &&
                 database != null && bookmarkDao != null
             val repaired = if (needsMigration) {
-                val needsLegacy = (book.positionAnchor == null && book.lastReadPosition > 0) ||
+                val needsLegacy = (book.contentRevision != parsed.revision &&
+                    ((book.positionAnchor == null && book.lastReadPosition > 0) ||
+                        (book.listeningAnchor == null && book.listeningPosition > 0))) ||
                     oldMarks.any { it.contentRevision != parsed.revision && (it.startAnchor == null || it.endAnchor == null) }
-                val legacy = if (needsLegacy) {
+                // TXT preserves the original character offsets. Reuse its disk-backed text.
+                val legacy = if (needsLegacy && book.format == BookFormat.TXT) parsed else if (needsLegacy) {
                     try { openStream(book.uri).use { parser.parse(it, book.title) } }
                     catch (error: CancellationException) { throw error }
                     catch (_: Exception) { null }

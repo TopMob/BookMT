@@ -50,10 +50,17 @@ internal class TeraTtsSession(
                 opts.close()
             }
         }
-        textEncoder = open("text_encoder.onnx")
-        durationPredictor = open("duration_predictor.onnx")
-        sampler = open("sampler_distilled_cfg3_8step.onnx")
-        vocoder = open("vocoder.onnx")
+        val opened = mutableListOf<OrtSession>()
+        try {
+            textEncoder = open("text_encoder.onnx").also { opened += it }
+            durationPredictor = open("duration_predictor.onnx").also { opened += it }
+            sampler = open("sampler_distilled_cfg3_8step.onnx").also { opened += it }
+            vocoder = open("vocoder.onnx")
+        } catch (failure: Throwable) {
+            opened.forEach { runCatching { it.close() } }
+            accentizer.close()
+            throw failure
+        }
     }
 
     override fun synthesize(

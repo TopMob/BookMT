@@ -1,6 +1,7 @@
 package com.TopMob.bookmt.data.settings
 
 import android.content.Context
+import androidx.core.content.edit
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
@@ -63,8 +64,8 @@ class AppSettingsDataStore(private val context: Context) {
         private fun cacheLanguage(context: Context, language: AppLanguage) {
             cachedLanguage = language
             val prefs = context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE)
-            if (prefs.getString(KEY_CACHED_LANGUAGE, null) != language.name) {
-                prefs.edit().putString(KEY_CACHED_LANGUAGE, language.name).apply()
+            if (prefs.all[KEY_CACHED_LANGUAGE] != language.name) {
+                prefs.edit { putString(KEY_CACHED_LANGUAGE, language.name) }
             }
         }
 
@@ -84,7 +85,7 @@ class AppSettingsDataStore(private val context: Context) {
             cachedLanguage?.let { return it }
 
             val prefs = runCatching { context.getSharedPreferences(FAST_CACHE_PREFS, Context.MODE_PRIVATE) }.getOrNull()
-            val cachedName = prefs?.getString(KEY_CACHED_LANGUAGE, null)
+            val cachedName = prefs?.all?.get(KEY_CACHED_LANGUAGE) as? String
             if (cachedName != null) {
                 val lang = decodeLanguage(cachedName)
                 cachedLanguage = lang

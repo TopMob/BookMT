@@ -21,10 +21,24 @@ import java.io.File
 class OfflineTtsTest {
     private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @Test fun bothBundledRussianVoicesProduceAudio() {
+    @Test fun offlineRuntimeHasNoNetworkPermissionsOrTelemetryProvider() {
+        val pm = context.packageManager
+        @Suppress("DEPRECATION")
+        val info = pm.getPackageInfo(context.packageName,
+            android.content.pm.PackageManager.GET_PERMISSIONS or android.content.pm.PackageManager.GET_PROVIDERS)
+        assertFalse(info.requestedPermissions.orEmpty().any {
+            it == android.Manifest.permission.INTERNET || it == android.Manifest.permission.ACCESS_NETWORK_STATE
+        })
+        assertFalse(info.providers.orEmpty().any { it.name == "ai.onnxruntime.TelemetryInitializer" })
+        for (name in listOf("ai.onnxruntime.TelemetryInitializer", "ai.onnxruntime.telemetry.HttpClient")) {
+            assertThrows(ClassNotFoundException::class.java) { Class.forName(name, false, context.classLoader) }
+        }
+    }
+
+    @Test fun allBundledRussianVoicesProduceAudio() {
         val session = OnnxTtsEngine.createBundledSession(context)
         try {
-            for (voice in listOf(DefaultVoices.female, DefaultVoices.male)) {
+            for (voice in DefaultVoices.allBundled) {
                 val start = System.nanoTime()
                 val audio = session.synthesize(
                     text = "Добрый вечер. За окном тихо шелестели деревья, и начиналась новая история.",
@@ -41,6 +55,15 @@ class OfflineTtsTest {
         } finally { session.release() }
     }
 
+    private suspend fun awaitPlayback(engine: TtsEngine) {
+        val sessionId = engine.state.value.sessionId
+        val result = withTimeout(120_000) {
+            engine.state.first { it.sessionId != sessionId || it.status != TtsStatus.PREPARING }
+        }
+        assertEquals(sessionId, result.sessionId)
+        assertEquals("Playback failed with " + result.errorMessage, TtsStatus.PLAYING, result.status)
+    }
+
     @Test fun foregroundPlaybackPausesResumesAndStops() {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             val engine = EntryPointAccessors.fromApplication(context, DebugTtsEntryPoint::class.java).ttsEngine()
@@ -48,9 +71,13 @@ class OfflineTtsTest {
                 try {
                     engine.prepare(DefaultVoices.assignment)
                     val playback = launch(Dispatchers.Default) {
-                        engine.speak(listOf(TextSegment("За окном тихо шелестели деревья, и начиналась новая история.", SpeakerRole.NARRATOR, 137)))
+                        // Backgrounding a cold activity may take longer than a single phrase.
+                        // Keep audio queued until the test explicitly pauses and stops it.
+                        val phrase = TextSegment("За окном тихо шелестели деревья, и начиналась новая история.",
+                            SpeakerRole.NARRATOR, 137)
+                        engine.speak(List(30) { phrase })
                     }
-                    withTimeout(120_000) { engine.state.first { it.status == TtsStatus.PLAYING } }
+                    awaitPlayback(engine)
                     assertEquals(137, engine.state.value.currentOffset)
                     activity.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
                     delay(250)
@@ -65,15 +92,18 @@ class OfflineTtsTest {
                     withTimeout(10_000) { playback.join() }
                     assertEquals(TtsStatus.STOPPED, engine.state.value.status)
                     activity.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-                    engine.prepare(DefaultVoices.assignment, bookId = 25)
-                    val restarted = launch(Dispatchers.Default) {
-                        engine.speak(listOf(TextSegment("Продолжается другая история.", SpeakerRole.NARRATOR, 42)))
+                    repeat(3) { attempt ->
+                        val bookId = 25L + attempt
+                        engine.prepare(DefaultVoices.assignment, bookId = bookId)
+                        val restarted = launch(Dispatchers.Default) {
+                            engine.speak(listOf(TextSegment("Продолжается другая история.", SpeakerRole.NARRATOR, 42)))
+                        }
+                        awaitPlayback(engine)
+                        assertEquals(bookId, engine.state.value.bookId)
+                        assertEquals(42, engine.state.value.currentOffset)
+                        engine.stop()
+                        withTimeout(10_000) { restarted.join() }
                     }
-                    withTimeout(120_000) { engine.state.first { it.status == TtsStatus.PLAYING } }
-                    assertEquals(25L, engine.state.value.bookId)
-                    assertEquals(42, engine.state.value.currentOffset)
-                    engine.stop()
-                    withTimeout(10_000) { restarted.join() }
                 } finally { engine.release() }
             }
         }

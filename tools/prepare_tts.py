@@ -1,6 +1,6 @@
 """Prepare bundled offline voices (TeraTTSv2 + RUAccent). Development tool; never runs in the Android app.
 
-Usage: python tools/prepare_tts.py [--offline] [--skip-large-ruaccent]
+Usage: python tools/prepare_tts.py [--offline]
 Downloads are pinned by SHA-256. Keep .tts-cache to build without a network.
 """
 import argparse
@@ -24,14 +24,6 @@ TERATTS = json.loads((Path(__file__).with_name("teratts-downloads.json")).read_t
 TERATTS_CACHE = CACHE / "teratts"
 
 CURL = shutil.which("curl.exe") or shutil.which("curl")
-
-# Large optional RUAccent neural models (500 MB) — downloaded unless --skip-large-ruaccent is passed.
-LARGE_RUACCENT_PREFIXES = (
-    "ruaccent/nn/nn_omograph/",
-    "ruaccent/nn/nn_stress_usage_predictor/",
-    "ruaccent/nn/nn_yo_homograph_resolver/",
-)
-
 
 def digest(path: Path) -> str:
     with path.open("rb") as stream:
@@ -253,6 +245,7 @@ def stage_teratts_assets() -> None:
         if legacy.exists():
             shutil.rmtree(legacy)
 
+    (dest / "revision.txt").write_text(TERATTS["commit"], encoding="ascii")
     marker.write_text(TERATTS["commit"], encoding="ascii")
     print(f"Offline TeraTTSv2 assets ready: {dest}", flush=True)
 
@@ -260,11 +253,8 @@ def stage_teratts_assets() -> None:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
-    parser.add_argument(
-        "--skip-large-ruaccent",
-        action="store_true",
-        help="Skip downloading the 500 MB optional RUAccent omograph/stress_usage/yo ONNX models",
-    )
+    # Older build scripts passed this flag. Only the assets used by the app are now listed.
+    parser.add_argument("--skip-large-ruaccent", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     CACHE.mkdir(exist_ok=True)
 
@@ -272,12 +262,6 @@ def main():
     sherpa_entry = next(e for e in FILES if e["file"] == "sherpa-onnx-1.13.8.aar")
     fetch(CACHE / sherpa_entry["file"], sherpa_entry["url"], sherpa_entry["bytes"], sherpa_entry["sha256"], args.offline)
     build_slim_sherpa_aar(CACHE / sherpa_entry["file"], CACHE / "sherpa-onnx-1.13.8-slim.aar")
-
-    teratts_entries = [
-        entry
-        for entry in TERATTS["files"]
-        if not (args.skip_large_ruaccent and entry["path"].startswith(LARGE_RUACCENT_PREFIXES))
-    ]
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = {
@@ -289,7 +273,7 @@ def main():
                 entry["sha256"],
                 args.offline,
             ): entry["path"]
-            for entry in teratts_entries
+            for entry in TERATTS["files"]
         }
         for future in as_completed(futures):
             future.result()

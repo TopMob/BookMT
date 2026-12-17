@@ -14,7 +14,7 @@ Source: https://huggingface.co/TeraSpace/TeraTTSv2
   MIT License. See RUACCENT-NOTICE.txt.
 
 Runtime components:
-- ONNX Runtime 1.32.0 (onnxruntime-android): MIT License,
+- ONNX Runtime 1.28.0 (onnxruntime-android): MIT License,
   see ONNX-Runtime.txt and ONNX-Runtime-ThirdParty.txt.
   Source: https://github.com/microsoft/onnxruntime
 - sherpa-onnx 1.13.8 (used for user-imported local models): Apache License 2.0,

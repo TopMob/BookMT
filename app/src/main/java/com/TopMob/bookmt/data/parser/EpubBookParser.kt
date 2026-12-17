@@ -104,7 +104,9 @@ class EpubBookParser(
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val entry = zip.nextEntry ?: break
                 require(++count <= 20000) { "EPUB has too many entries" }
-                if (!entry.isDirectory) {
+                if (entry.isDirectory) {
+                    require(zip.read() == -1) { "Directory entry contains data" }
+                } else {
                     val bytes = java.io.ByteArrayOutputStream()
                     while (true) {
                         kotlinx.coroutines.currentCoroutineContext().ensureActive()

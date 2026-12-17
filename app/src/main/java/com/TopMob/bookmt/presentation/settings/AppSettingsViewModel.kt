@@ -182,7 +182,6 @@ class AppSettingsViewModel @Inject constructor(
     }
 
     fun onExportBackup(target: Uri) = performBackup { backupManager.export(target).fold({ BackupEvent.Exported }, { BackupEvent.Failed(it.message) }) }
-    fun onImportBackup(source: Uri) = performBackup { backupManager.import(source).fold({ BackupEvent.Imported }, { BackupEvent.Failed(it.message) }) }
 
     fun onSelectBackupForRestore(source: Uri) {
         inspectJob?.cancel()
@@ -207,9 +206,13 @@ class AppSettingsViewModel @Inject constructor(
     }
 
     fun onConfirmRestore() {
-        val uri = _pendingRestore.value?.uri ?: return
+        val selected = _pendingRestore.value ?: return
+        val preview = selected.preview ?: return
+        if (_backupBusy.value) return
         _pendingRestore.value = null
-        onImportBackup(uri)
+        performBackup {
+            backupManager.import(selected.uri, preview).fold({ BackupEvent.Imported }, { BackupEvent.Failed(it.message) })
+        }
     }
 
     private fun performBackup(action: suspend () -> BackupEvent) {

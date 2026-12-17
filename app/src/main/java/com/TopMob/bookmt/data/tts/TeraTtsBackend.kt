@@ -2,8 +2,10 @@ package com.TopMob.bookmt.data.tts
 
 import ai.onnxruntime.OrtEnvironment
 import android.content.Context
+import android.os.Build
+import android.os.StatFs
+import android.os.storage.StorageManager
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * Bundled offline TeraTTSv2 backend running directly on ONNX Runtime (`onnxruntime-android`)
@@ -28,7 +30,7 @@ class BundledTeraTtsBackend(
 
     override fun createSession(context: Context): TtsSynthesisSession {
         val modelDir = ensureOnnxModelsExtracted(context, assetDir)
-        val env = OrtEnvironment.getEnvironment()
+        val env = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
         val indexer = TeraUnicodeIndexer.fromStream(context.assets.open("$assetDir/unicode_indexer.bin"))
         val accentizer = RuAccent.loadFromAssets(
             context = context,
@@ -54,7 +56,6 @@ class BundledTeraTtsBackend(
         internal const val GUIDANCE = 3.0f
         internal const val SEED = 1234L
         private const val CACHE_DIR_NAME = "tts_teratts_models"
-        private const val MODEL_MARKER_VERSION = "teratts-v2-1"
 
         private val ONNX_ASSET_MAP = listOf(
             "models/duration_predictor.onnx" to "duration_predictor.onnx",
@@ -68,26 +69,30 @@ class BundledTeraTtsBackend(
 
         internal fun ensureOnnxModelsExtracted(context: Context, assetDir: String): File =
             synchronized(extractLock) {
-                val version = MODEL_MARKER_VERSION
+                val version = context.assets.open("$assetDir/revision.txt").bufferedReader().use { it.readText().trim() }
+                val lengths = ONNX_ASSET_MAP.associate { (asset, name) ->
+                    name to context.assets.openFd("$assetDir/$asset").use { it.length }
+                }
                 val destDir = File(context.filesDir, CACHE_DIR_NAME)
-                val marker = File(destDir, ".ready")
-                if (marker.isFile && runCatching { marker.readText().trim() }.getOrNull() == version &&
-                    ONNX_ASSET_MAP.all { File(destDir, it.second).isFile }
-                ) {
-                    return@synchronized destDir
-                }
-                destDir.mkdirs()
-                marker.delete()
-                for ((relAsset, fileName) in ONNX_ASSET_MAP) {
-                    val target = File(destDir, fileName)
-                    val part = File(destDir, "$fileName.part")
-                    context.assets.open("$assetDir/$relAsset").use { input ->
-                        FileOutputStream(part).use { out -> input.copyTo(out, 256 * 1024) }
-                    }
-                    if (target.exists()) target.delete()
-                    check(part.renameTo(target)) { "Failed to stage $fileName" }
-                }
-                marker.writeText(version)
+                val paths = ONNX_ASSET_MAP.associate { (asset, name) -> name to "$assetDir/$asset" }
+                installVoiceFiles(
+                    destDir, version, lengths,
+                    availableBytes = {
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            val storage = context.getSystemService(StorageManager::class.java)
+                            storage?.getAllocatableBytes(storage.getUuidForPath(destDir))
+                        } else StatFs(destDir.path).availableBytes
+                    },
+                    reserve = { fd, size ->
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            val storage = context.getSystemService(StorageManager::class.java)
+                            if (storage != null && (Build.VERSION.SDK_INT < 27 || storage.isAllocationSupported(fd))) {
+                                storage.allocateBytes(fd, size)
+                            }
+                        }
+                    },
+                    open = { name -> context.assets.open(paths.getValue(name)) },
+                )
                 destDir
             }
     }

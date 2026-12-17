@@ -31,7 +31,7 @@
 # PDFBox-Android (offline PDF metadata, outline, text extraction, password decryption)
 -keep class com.tom_roush.pdfbox.** { *; }
 -keep class com.tom_roush.fontbox.** { *; }
--keep,includedescriptorclasses class org.bouncycastle.** { *; }
+# Only the unused public-key handler and provider in PDFBox reference these optional types.
 -dontwarn org.bouncycastle.**
 -dontwarn org.spongycastle.**
 -dontwarn com.gemalto.**

@@ -57,15 +57,52 @@ object SpeechTextNormalizer {
     }
 
     private fun normalizeRussian(input: String): String {
-        var text = input
+        var text = GROUPED_NUMBER.replace(input) { it.value.filter(Char::isDigit) }
+        text = POSITIVE_NUMBER.replace(text, "плюс ")
+        text = DATE.replace(text) { match ->
+            val day = match.groupValues[1].toInt()
+            val month = match.groupValues[2].toInt()
+            val year = match.groupValues[3].toInt()
+            if (day !in 1..31 || month !in 1..12) return@replace match.value
+            val stem = ordinalStem(day)
+            val date = stem + if (stem.endsWith("треть")) "е" else "ое"
+            "$date " + MONTHS[month - 1] + " " + yearForm(year, false) + " года"
+        }
+        text = TIME.replace(text) {
+            val minutes = it.groupValues[2].toLong()
+            val suffix = if (minutes < 10) "ноль " else ""
+            numberToRussian(it.groupValues[1].toLong()) + " " + suffix + numberToRussian(minutes)
+        }
+        text = YEAR_IN.replace(text) {
+            it.groupValues[1] + " " + yearForm(it.groupValues[2].toInt(), true) + " году" + terminalPeriod(text, it)
+        }
+        text = RUBLES.replace(text) {
+            val n = it.groupValues[1].toLong()
+            numberToRussian(n) + " " + pluralRu(n, "рубль", "рубля", "рублей") + terminalPeriod(text, it)
+        }
+        text = FEMININE_COUNT.replace(text) {
+            feminineNumber(it.groupValues[1].toLong()) + " " + it.groupValues[2]
+        }
         for ((pattern, replacement) in RU_ABBREVIATIONS) {
-            text = pattern.replace(text, replacement)
+            text = pattern.replace(text) { match ->
+                replacement.replace("$1", match.groupValues.getOrNull(1).orEmpty()) + terminalPeriod(text, match)
+            }
         }
         text = RU_ROMAN_CONTEXT.replace(text) { match ->
             val prefix = match.groupValues[1]
             val roman = match.groupValues[2]
             val number = romanToInt(roman)
             if (number != null) "$prefix ${numberToRussian(number)}" else match.value
+        }
+        text = DECIMAL_NUMBER.replace(text) { match ->
+            val whole = match.groupValues[1].toLong()
+            val digits = match.groupValues[2]
+            val part = digits.toLong()
+            val unit = listOf("десят", "сот", "тысячн")[digits.length - 1]
+            val ending = pluralRu(part, "ая", "ых", "ых")
+            val percent = if (match.value.endsWith('%')) " процента" else ""
+            feminineNumber(whole) + pluralRu(whole, " целая ", " целых ", " целых ") +
+                feminineNumber(part) + " $unit$ending$percent"
         }
         text = RU_PERCENT.replace(text) { match ->
             val n = match.groupValues[1].toLongOrNull() ?: return@replace match.value
@@ -87,17 +124,69 @@ object SpeechTextNormalizer {
             val n = match.groupValues[1].toLongOrNull() ?: return@replace match.value
             "${numberToRussian(n)} евро"
         }
-        text = DECIMAL_NUMBER.replace(text) { match ->
-            val whole = match.groupValues[1].toLongOrNull() ?: return@replace match.value
-            val frac = match.groupValues[2].toLongOrNull() ?: return@replace match.value
-            "${numberToRussian(whole)} целых ${numberToRussian(frac)}"
-        }
         text = PLAIN_INTEGER.replace(text) { match ->
             val n = match.value.toLongOrNull() ?: return@replace match.value
             if (n in 0L..999_999_999L) numberToRussian(n) else match.value
         }
         return text
     }
+
+    private fun terminalPeriod(text: String, match: MatchResult): String {
+        if (!match.value.endsWith('.')) return ""
+        val next = text.substring(match.range.last + 1).trimStart().firstOrNull()
+        return if (next == null || next.isUpperCase()) "." else ""
+    }
+
+    private fun feminineNumber(n: Long): String {
+        val words = numberToRussian(n)
+        if (n % 100 in 11L..19L) return words
+        return when (n % 10) {
+            1L -> words.removeSuffix("один") + "одна"
+            2L -> words.removeSuffix("два") + "две"
+            else -> words
+        }
+    }
+
+    private fun ordinalStem(n: Int): String {
+        val unit = when {
+            n % 100 in 11..19 -> n % 100
+            n % 10 != 0 -> n % 10
+            n % 100 != 0 -> n % 100
+            else -> n
+        }
+        val stem = when (unit) {
+            in 1..19 -> ORDINALS[unit - 1]
+            20 -> "двадцат"
+            30 -> "тридцат"
+            40 -> "сороков"
+            90 -> "девяност"
+            in 50..80 -> listOf("пятидесят", "шестидесят", "семидесят", "восьмидесят")[unit / 10 - 5]
+            else -> HUNDRED_ORDINALS[unit / 100 - 1] + "сот"
+        }
+        return if (n == unit) stem else numberToRussian((n - unit).toLong()) + " " + stem
+    }
+
+    private fun yearForm(year: Int, locative: Boolean): String {
+        val rest = year % 1000
+        val stem = if (rest == 0) {
+            if (year == 1000) "тысячн" else "двухтысячн"
+        } else {
+            (if (year < 2000) "тысяча " else "две тысячи ") + ordinalStem(rest)
+        }
+        val soft = stem.endsWith("треть")
+        return stem + when {
+            locative -> if (soft) "ем" else "ом"
+            soft -> "его"
+            else -> "ого"
+        }
+    }
+
+    private val ORDINALS = listOf("перв", "втор", "треть", "четвёрт", "пят", "шест", "седьм", "восьм",
+        "девят", "десят", "одиннадцат", "двенадцат", "тринадцат", "четырнадцат", "пятнадцат",
+        "шестнадцат", "семнадцат", "восемнадцат", "девятнадцат")
+    private val HUNDRED_ORDINALS = listOf("", "двух", "трёх", "четырёх", "пяти", "шести", "семи", "восьми", "девяти")
+    private val MONTHS = listOf("января", "февраля", "марта", "апреля", "мая", "июня", "июля",
+        "августа", "сентября", "октября", "ноября", "декабря")
 
     private fun normalizeEnglish(input: String): String {
         var text = input
@@ -170,7 +259,7 @@ object SpeechTextNormalizer {
 
     private val FOOTNOTE_BRACKETS = Regex("""\[\d{1,4}]""")
     private val STRAY_MARKERS = Regex("""[*†‡§]""")
-    private val WHITESPACE = Regex("""\s+""")
+    private val WHITESPACE = Regex("""[\s\u00a0\u202f]+""")
     private val MULTI_DASH = Regex("""\s*[—–]\s*""")
 
     private val RU_ROMAN_CONTEXT = Regex("""(?<![А-ЯЁа-яё])(глава|часть|том|книга|век|века|веке|раздел|акт|сцена)\s+([IVXLC]+)\b""", RegexOption.IGNORE_CASE)
@@ -179,7 +268,14 @@ object SpeechTextNormalizer {
     private val CURRENCY_RUB = Regex("""(\d{1,9})\s*₽""")
     private val CURRENCY_USD = Regex("""\$\s*(\d{1,9})""")
     private val CURRENCY_EUR = Regex("""€\s*(\d{1,9})""")
-    private val DECIMAL_NUMBER = Regex("""\b(\d{1,6})[.,](\d{1,3})\b""")
+    private val DECIMAL_NUMBER = Regex("""\b(\d{1,6})[.,](\d{1,3})\b(?:\s*%)?""")
+    private val DATE = Regex("""\b(\d{1,2})\.(\d{1,2})\.([12]\d{3})\b""")
+    private val TIME = Regex("""\b([01]?\d|2[0-3]):([0-5]\d)\b""")
+    private val YEAR_IN = Regex("""(?<!\p{L})([Вв])\s+([12]\d{3})\s*г\.(?=\s|$|[,;!?)])""")
+    private val RUBLES = Regex("""\b(\d{1,9})\s*руб\.(?=\s|$|[,;!?)])""", RegexOption.IGNORE_CASE)
+    private val FEMININE_COUNT = Regex("""\b(\d{1,9})\s+(книг[аи]?|страниц[аы]?|минут[аы]?|секунд[аы]?)(?!\p{L})""", RegexOption.IGNORE_CASE)
+    private val GROUPED_NUMBER = Regex("""\b\d{1,3}(?:[ \u00a0\u202f]\d{3}){1,2}\b""")
+    private val POSITIVE_NUMBER = Regex("""\+(?=\d)""")
     private val PLAIN_INTEGER = Regex("""\b\d{1,9}\b""")
     private val EN_PERCENT = Regex("""(\d{1,9})\s*%""")
 

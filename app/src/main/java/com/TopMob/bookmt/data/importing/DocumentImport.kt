@@ -1,7 +1,6 @@
 package com.TopMob.bookmt.data.importing
 
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
@@ -31,6 +30,7 @@ data class FolderScanResult(
     val imported: Int,
     val alreadyInLibrary: Int,
     val failures: List<String>,
+    val limited: Boolean = false,
 )
 
 @Singleton
@@ -69,7 +69,6 @@ class DocumentImport @Inject constructor(
                     current.value = ImportProgress(index, unique.size)
                     try {
                         val resolver = context.contentResolver
-                        runCatching { resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
                         val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
                             if (it.moveToFirst()) it.getString(0) else null
                         } ?: uri.lastPathSegment.orEmpty()
@@ -89,20 +88,17 @@ class DocumentImport @Inject constructor(
         withContext(dispatchers.io) {
             current.value = ImportProgress(0, 0)
             val resolver = context.contentResolver
-            runCatching {
-                resolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
             val found = mutableListOf<Triple<Uri, String, String?>>()
             val failures = mutableListOf<String>()
             try {
                 val rootId = DocumentsContract.getTreeDocumentId(treeUri)
                 val queue = ArrayDeque<Pair<String, Int>>()
-                val visited = HashSet<String>()
+                val scheduled = hashSetOf(rootId)
+                var limited = false
                 queue.addLast(rootId to 0)
                 while (queue.isNotEmpty() && found.size < MAX_SCAN_FILES) {
                     currentCoroutineContext().ensureActive()
                     val (docId, depth) = queue.removeFirst()
-                    if (!visited.add(docId)) continue
                     val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
                     resolver.query(
                         childrenUri,
@@ -115,13 +111,21 @@ class DocumentImport @Inject constructor(
                         null,
                         null,
                     )?.use { cursor ->
-                        while (cursor.moveToNext() && found.size < MAX_SCAN_FILES) {
+                        while (cursor.moveToNext()) {
+                            if (found.size >= MAX_SCAN_FILES) {
+                                limited = true
+                                break
+                            }
                             currentCoroutineContext().ensureActive()
                             val childId = cursor.getString(0) ?: continue
                             val name = cursor.getString(1) ?: ""
                             val mime = cursor.getString(2)
                             if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                                if (depth < MAX_SCAN_DEPTH && childId !in visited) {
+                                if (childId in scheduled) continue
+                                if (depth >= MAX_SCAN_DEPTH || scheduled.size >= MAX_SCAN_DIRECTORIES) {
+                                    limited = true
+                                } else {
+                                    scheduled.add(childId)
                                     queue.addLast(childId to (depth + 1))
                                 }
                             } else if (isSupportedBookFile(name, mime)) {
@@ -132,7 +136,7 @@ class DocumentImport @Inject constructor(
                     }
                 }
                 if (found.isEmpty()) {
-                    return@withContext FolderScanResult(0, 0, 0, emptyList())
+                    return@withContext FolderScanResult(0, 0, 0, emptyList(), limited)
                 }
                 val existingIds = books.observeBooks().first().mapTo(HashSet()) { it.id }
                 val seenIds = HashSet<Long>()
@@ -166,6 +170,7 @@ class DocumentImport @Inject constructor(
                     imported = imported,
                     alreadyInLibrary = alreadyInLibrary,
                     failures = failures,
+                    limited = limited || queue.isNotEmpty(),
                 )
             } finally {
                 current.value = null
@@ -174,6 +179,7 @@ class DocumentImport @Inject constructor(
     }
 
     companion object {
+        private const val MAX_SCAN_DIRECTORIES = 5_000
         private const val MAX_SCAN_DEPTH = 12
         private const val MAX_SCAN_FILES = 5_000
 

@@ -4,9 +4,9 @@ kotlin = "2.2.10"
 ksp = "2.2.10-2.0.2"
 
 # AndroidX core
-coreKtx = "1.13.1"
-appcompat = "1.7.0"
-lifecycleRuntimeKtx = "2.8.7"
+coreKtx = "1.16.0"
+appcompat = "1.7.1"
+lifecycleRuntimeKtx = "2.9.4"
 activityCompose = "1.9.3"
 splashscreen = "1.0.1"
 
@@ -19,8 +19,8 @@ hilt = "2.57"
 hiltNavigationCompose = "1.2.0"
 
 # Persistence
-room = "2.7.2"
-datastore = "1.1.7"
+room = "2.8.5"
+datastore = "1.3.0"
 
 # Async
 coroutines = "1.9.0"
@@ -31,12 +31,12 @@ coil = "2.7.0"
 # Offline archive extraction (tar.bz2 / tar.gz / zip for local TTS model import)
 commonsCompress = "1.27.1"
 pdfboxAndroid = "2.0.27.0"
-onnxruntime = "1.32.0"
+onnxruntime = "1.28.0"
 
 # Testing
 junit = "4.13.2"
-junitVersion = "1.1.5"
-espressoCore = "3.5.1"
+junitVersion = "1.3.0"
+espressoCore = "3.7.0"
 coroutinesTest = "1.9.0"
 turbine = "1.2.0"
 mockk = "1.13.13"

@@ -121,7 +121,9 @@
     <string name="reader_image_unavailable">Illustration unavailable</string>
     <string name="reader_position_warning">Some older bookmarks could not be accurately mapped to the text. Check them in the bookmarks list.</string>
     <string name="reader_open_error">Could not open book content</string>
-    <string name="backup_restore_rolled_back">Restore failed. Your previous library was restored; the backup is retained for retry.</string>
+    <string name="backup_restore_rolled_back">Restore canceled. Your previous library is intact. Select the backup again to retry.</string>
+    <string name="backup_restoring">Restoring library…</string>
+    <string name="backup_recovery_failed">The library could not be opened safely. Free up storage and restart BookMT.</string>
     <string name="book_details_not_found">Book not found</string>
     <string name="notes_export_reselect">Choose notes to export again</string>
     <string name="notes_export_write_error">Cannot write notes file</string>

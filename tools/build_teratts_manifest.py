@@ -17,12 +17,9 @@ RESOLVE = f"https://huggingface.co/{REPO}/resolve/{{commit}}/{{path}}"
 WANTED = re.compile(
     r"^(LICENSE|LICENSE-OPENRAIL|RUACCENT_NOTICE\.txt|unicode_indexer\.json"
     r"|models/(text_encoder|duration_predictor|sampler_distilled_cfg3_8step|vocoder)\.onnx"
-    r"|styles/[^/]+/style_(ttl|dp)\.npy"
-    r"|ruaccent/dictionary/[^/]+\.json\.gz"
-    r"|ruaccent/nn/nn_accent/(model\.onnx|vocab\.txt|config\.json)"
-    r"|ruaccent/nn/nn_stress_usage_predictor/[^/]+"
-    r"|ruaccent/nn/nn_yo_homograph_resolver/[^/]+"
-    r"|ruaccent/nn/nn_omograph/turbo3\.1/[^/]+)$"
+    r"|styles/ru_(f1|f2|m1|m5)/style_(ttl|dp)\.npy"
+    r"|ruaccent/dictionary/(accents|yo_words)\.json\.gz"
+    r"|ruaccent/nn/nn_accent/(model\.onnx|vocab\.txt|config\.json))$"
 )
 
 

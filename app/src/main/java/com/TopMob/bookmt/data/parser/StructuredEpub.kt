@@ -125,7 +125,7 @@ internal object StructuredEpub {
         val path = LocalZipBook.resolve("", container)
         val pkg = book.open(path, 4L * 1024 * 1024)?.use { stream ->
             val parser = parser(stream); val items = linkedMapOf<String, Item>(); val spine = mutableListOf<String>()
-            val titles = mutableListOf<String>(); val creators = mutableListOf<String>()
+            var title = ""; val creators = linkedSetOf<String>()
             var capture: String? = null; val captureText = StringBuilder(); var coverId: String? = null; var ncxId: String? = null
             val base = path.substringBeforeLast('/', "")
             while (parser.eventType != XmlPullParser.END_DOCUMENT) {
@@ -141,18 +141,18 @@ internal object StructuredEpub {
                         "meta" -> if (parser.xmlAttr("name") == "cover") coverId = parser.xmlAttr("content")
                         "spine" -> ncxId = parser.xmlAttr("toc")
                     }
-                    XmlPullParser.TEXT -> if (capture != null) captureText.append(parser.text.orEmpty())
+                    XmlPullParser.TEXT -> if (capture != null && captureText.length < 4096) captureText.append(parser.text.orEmpty().take(4096 - captureText.length))
                     XmlPullParser.END_TAG -> if (parser.xmlLocalName() == capture) {
                         val value = captureText.toString().trim()
                         if (value.isNotEmpty()) when (capture) {
-                            "title" -> titles += value
-                            "creator" -> creators += value
+                            "title" -> if (title.isEmpty()) title = value
+                            "creator" -> if (creators.size < 100) creators += value.take(1024)
                         }
                         captureText.clear(); capture = null
                     }
                 }; parser.next()
             }
-            Package(titles.firstOrNull().orEmpty(), creators.distinct().joinToString(", ").ifBlank { null }, spine.mapNotNull { items[it]?.path }, items,
+            Package(title, creators.joinToString(", ").ifBlank { null }, spine.mapNotNull { items[it]?.path }, items,
                 items.values.firstOrNull { "cover-image" in it.properties.split(' ') }?.path ?: items[coverId]?.path, items[ncxId]?.path)
         } ?: throw BookParseException("EPUB package is missing")
         return path to pkg

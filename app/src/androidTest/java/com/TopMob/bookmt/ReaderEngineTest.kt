@@ -122,7 +122,7 @@ class ReaderEngineTest {
             val start = full.indexOf("Уникальная цитата")
             assertTrue(start > 0)
             val id = db.bookDao().insert(Book(uri = Uri.fromFile(source).toString(), title = "Book", format = BookFormat.EPUB,
-                lastReadPosition = start, contentRevision = 1).toEntity())
+                lastReadPosition = start, listeningPosition = start, contentRevision = 1).toEntity())
             val markId = db.bookmarkDao().insert(Bookmark(bookId = id, type = BookmarkType.HIGHLIGHT, position = start,
                 endPosition = start + "Уникальная цитата".length, textSnippet = "Уникальная цитата", note = "Сохранить", contentRevision = 1).toEntity())
             fun repository() = BookRepositoryImpl(db.bookDao(), BookParserFactory(setOf(parser)), context.contentResolver,
@@ -133,6 +133,8 @@ class ReaderEngineTest {
             assertEquals(markId, mark.id); assertEquals("Сохранить", mark.note); assertEquals(2, saved.contentRevision)
             assertEquals("Уникальная цитата", TextAnchors.range(content, mark.position, mark.endPosition))
             assertEquals(mark.position, saved.lastReadPosition)
+            assertEquals(mark.position, saved.listeningPosition)
+            assertNotNull(saved.listeningAnchor)
             val again = (repository().loadContent(saved.toDomain()) as Resource.Success).data
             assertEquals(content.cacheKey, again.cacheKey)
             assertEquals(content.totalLength, again.totalLength)

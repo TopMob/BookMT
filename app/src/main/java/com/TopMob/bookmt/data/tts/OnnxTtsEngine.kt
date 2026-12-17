@@ -37,8 +37,18 @@ class OnnxTtsEngine(
     @Volatile private var stopped = true
     @Volatile private var paused = false
     private val audioLock = Any()
-    private val audioCache = object : LinkedHashMap<CachedAudioKey, SynthesizedAudio>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<CachedAudioKey, SynthesizedAudio>?) = size > 6
+    // 16 MiB of float PCM, also bound the number of short cached phrases.
+    private val audioCache = LinkedHashMap<CachedAudioKey, SynthesizedAudio>(8, 0.75f, true)
+    private fun cacheAudio(key: CachedAudioKey, audio: SynthesizedAudio) = synchronized(audioCache) {
+        val maxSamples = 16 * 1024 * 1024 / Float.SIZE_BYTES
+        if (audio.samples.size > maxSamples) return@synchronized
+        audioCache[key] = audio
+        var size = audioCache.values.sumOf { it.samples.size }
+        val oldest = audioCache.values.iterator()
+        while (audioCache.size > 6 || size > maxSamples) {
+            size -= oldest.next().samples.size
+            oldest.remove()
+        }
     }
     private var track: AudioTrack? = null
     private var trackFramesWritten = 0L
@@ -80,8 +90,10 @@ class OnnxTtsEngine(
             mutableState.value = TtsPlaybackState(status = TtsStatus.PREPARING, activeVoiceId = assignment.narrator.id,
                 bookId = bookId, sessionId = runtimeGeneration)
             try {
-                ContextCompat.startForegroundService(context, Intent(context, TtsPlaybackService::class.java))
-                withTimeout(10_000) { TtsPlaybackService.ready.first { it } }
+                val serviceIntent = Intent(context, TtsPlaybackService::class.java)
+                    .putExtra(TtsPlaybackService.SESSION_ID, runtimeGeneration)
+                ContextCompat.startForegroundService(context, serviceIntent)
+                withTimeout(10_000) { TtsPlaybackService.readySession.first { it == runtimeGeneration } }
                 ensureRunning()
                 val nextBackend = backendResolver(assignment.narrator)
                 if (session != null && activeBackend?.descriptor?.id != nextBackend.descriptor.id) {
@@ -134,7 +146,7 @@ class OnnxTtsEngine(
                     }
                     val job = currentCoroutineContext()[Job]!!
                     val clauses = if (activeBackend?.descriptor?.kind == TtsModelKind.TERATTS) {
-                        listOf(SpeechClause(normalized.text, segment.pauseAfterMs))
+                        teraClauses(normalized.text, segment.pauseAfterMs)
                     } else {
                         splitIntoSpeechClauses(normalized.text, segment.pauseAfterMs)
                     }
@@ -177,13 +189,11 @@ class OnnxTtsEngine(
                         }
                     }
                     val synthesized = SynthesizedAudio(combined, sampleRate)
-                    synchronized(audioCache) { audioCache[cacheKey] = synthesized }
+                    cacheAudio(cacheKey, synthesized)
                     Triple(segment, synthesized, speedSplit.playbackSpeed)
                 }.buffer(2).flowOn(dispatchers.default).collect { (segment, audio, playbackSpeed) ->
                     awaitUnpaused()
-                    mutableState.update { it.copy(activeVoiceId = voices.voiceFor(segment.role).id,
-                        currentSegment = segment, currentOffset = segment.startOffset) }
-                    play(audio.samples, audio.sampleRate, playbackSpeed)
+                    play(audio.samples, audio.sampleRate, playbackSpeed, segment, voices.voiceFor(segment.role).id)
                     ensureRunning()
                 }
                 drainTrack()
@@ -200,6 +210,7 @@ class OnnxTtsEngine(
                 synchronized(audioLock) { track?.release(); track = null; trackFramesWritten = 0L; trackPlaybackSpeed = 1f }
                 if (receiverRegistered) { context.unregisterReceiver(noisyReceiver); receiverRegistered = false }
                 abandonFocus()
+                releaseWhenIdle(30_000)
             }
         }
     }
@@ -231,34 +242,44 @@ class OnnxTtsEngine(
         }
     }
 
-    private suspend fun play(samples: FloatArray, sampleRate: Int, playbackSpeed: Float) {
+    private suspend fun play(
+        samples: FloatArray, sampleRate: Int, playbackSpeed: Float, segment: TextSegment, voiceId: String,
+    ) {
         val output = getOrCreateTrack(sampleRate)
         check(output.state == AudioTrack.STATE_INITIALIZED) { context.getString(R.string.tts_error_audio_output) }
         awaitUnpaused()
         synchronized(audioLock) {
             if (!paused && !stopped) {
                 if (kotlin.math.abs(trackPlaybackSpeed - playbackSpeed) > 0.005f) {
-                    runCatching {
-                        output.playbackParams = PlaybackParams()
-                            .setSpeed(playbackSpeed)
-                            .setPitch(1.0f)
-                        trackPlaybackSpeed = playbackSpeed
-                    }
+                    output.playbackParams = PlaybackParams().setSpeed(playbackSpeed).setPitch(1.0f)
+                    trackPlaybackSpeed = output.playbackParams.speed
                 }
                 if (output.playState != AudioTrack.PLAYSTATE_PLAYING) {
                     output.play()
                 }
             }
         }
-        mutableState.update { it.copy(status = if (paused) TtsStatus.PAUSED else TtsStatus.PLAYING) }
+        // Keep feeding the track while the previous phrase drains. Do not advance the
+        // highlight or persisted position until the head actually reaches this phrase.
+        val firstFrame = synchronized(audioLock) { trackFramesWritten }
+        var published = false
         var written = 0
-        while (written < samples.size) {
+        while (written < samples.size || !published) {
             awaitUnpaused()
             val count = synchronized(audioLock) {
-                if (paused || stopped || track !== output) 0 else output.write(samples, written,
-                    minOf(4096, samples.size - written), AudioTrack.WRITE_NON_BLOCKING).also {
-                    if (it > 0) trackFramesWritten += it
+                if (paused || stopped || track !== output) return@synchronized 0
+                val n = if (written == samples.size) 0 else output.write(samples, written,
+                    minOf(4096, samples.size - written), AudioTrack.WRITE_NON_BLOCKING)
+                if (n > 0) trackFramesWritten += n
+                if (!published && trackFramesWritten > firstFrame &&
+                    (output.playbackHeadPosition.toLong() and 0xffffffffL) >= firstFrame) {
+                    published = true
+                    mutableState.update {
+                        it.copy(status = TtsStatus.PLAYING, activeVoiceId = voiceId,
+                            currentSegment = segment, currentOffset = segment.startOffset)
+                    }
                 }
+                n
             }
             check(count >= 0) { context.getString(R.string.tts_error_playback, count) }
             written += count
@@ -320,14 +341,20 @@ class OnnxTtsEngine(
             trackPlaybackSpeed = 1f
         }
         mutableState.update { it.copy(status = TtsStatus.STOPPED, currentSegment = null) }
+        releaseWhenIdle(30_000)
     }
     override fun release() {
         stop()
+        releaseWhenIdle(0)
+    }
+
+    private fun releaseWhenIdle(delayMs: Long) {
         val generation = runtimeGeneration
         cleanupScope.launch {
+            delay(delayMs)
             nativeMutex.withLock {
                 // A new reader may have started before asynchronous cleanup acquires the lock.
-                if (generation == runtimeGeneration) {
+                if (generation == runtimeGeneration && !state.value.status.isActive) {
                     session?.release()
                     session = null
                     synchronized(audioCache) { audioCache.clear() }
@@ -371,6 +398,21 @@ private data class CachedAudioKey(
     val speed: Float,
     val pauseAfterMs: Int,
 )
+
+/** Expanding dates and amounts can exceed the original source segment limit. */
+internal fun teraClauses(text: String, finalPauseMs: Int): List<SpeechClause> {
+    val result = mutableListOf<SpeechClause>()
+    var start = 0
+    while (text.length - start > 240) {
+        val space = text.lastIndexOf(' ', start + 240)
+        val end = if (space > start) space else text.indexOf(' ', start + 240)
+        if (end < 0) break
+        result += SpeechClause(text.substring(start, end), 100)
+        start = end + 1
+    }
+    result += SpeechClause(text.substring(start), finalPauseMs)
+    return result
+}
 
 internal data class SpeechClause(
     val text: String,

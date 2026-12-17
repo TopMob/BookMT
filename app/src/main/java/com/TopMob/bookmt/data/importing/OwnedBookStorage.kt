@@ -8,6 +8,9 @@ import java.io.File
 import java.security.MessageDigest
 
 object OwnedBookStorage {
+    internal fun fileName(sha256: ByteArray, extension: String): String =
+        sha256.joinToString("") { "%02x".format(it) } + "." + extension
+
     /** Content-addressed copies remain available after the original document is moved or removed. */
     suspend fun copy(resolver: ContentResolver, source: Uri, directory: File, extension: String): Uri {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create book storage" }
@@ -30,8 +33,7 @@ object OwnedBookStorage {
                     require(total > 0) { "Book file is empty" }
                 }
             } ?: error("Cannot open book")
-            val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            val target = File(directory, "$hash.$extension")
+            val target = File(directory, fileName(digest.digest(), extension))
             if (!target.exists()) check(temporary.renameTo(target)) { "Cannot store book" }
             return Uri.fromFile(target)
         } finally { temporary.delete() }

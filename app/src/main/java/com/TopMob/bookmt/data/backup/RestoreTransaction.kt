@@ -22,13 +22,19 @@ internal class RestoreTransaction(
         return false
     }
 
+    /** Consumes disposable staging files. The original user-selected ZIP is never modified. */
     fun install(replacements: Map<String, File?>, afterInstall: (Int) -> Unit = {}) {
         check(!directory.exists()) { "An earlier restore has not been recovered" }
         check(directory.mkdirs())
         try {
-            // Prepare every replacement before moving any live file, including the database WAL.
-            replacements.entries.forEachIndexed { index, (_, source) ->
-                if (source != null) durableCopy(source, File(directory, "$index.new"))
+            // Staging and journal share filesDir. Move each synced file without allocating
+            // another full copy of the library, before moving any live file (including the WAL).
+            replacements.values.forEachIndexed { index, source ->
+                if (source != null) {
+                    if (!source.isFile) throw java.io.IOException("Missing staged file")
+                    FileOutputStream(source, true).use { it.fd.sync() }
+                    check(source.renameTo(File(directory, "$index.new"))) { "Cannot stage replacement" }
+                }
             }
             val entries = replacements.keys.map { name ->
                 val target = targetFor(name)
@@ -92,13 +98,6 @@ internal class RestoreTransaction(
             } else if (!existed) {
                 check(!target.exists() || target.delete()) { "Cannot roll back $name" }
             }
-        }
-    }
-
-    private fun durableCopy(source: File, target: File) {
-        FileOutputStream(target).use { output ->
-            source.inputStream().use { it.copyTo(output) }
-            output.fd.sync()
         }
     }
 }

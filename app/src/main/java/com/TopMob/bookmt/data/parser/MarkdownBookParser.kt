@@ -6,6 +6,7 @@ import com.TopMob.bookmt.domain.model.BookFormat
 import com.TopMob.bookmt.domain.parser.BookMetadata
 import com.TopMob.bookmt.domain.parser.BookParser
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import java.io.InputStream
 
 /**
@@ -27,14 +28,29 @@ class MarkdownBookParser(
 
     override suspend fun parseMetadata(input: InputStream, fileName: String): BookMetadata =
         withContext(dispatchers.io) {
-            val firstHeading = input.bufferedReader(Charsets.UTF_8).useLines { lines ->
-                lines.firstOrNull { HEADING.matches(it) }
+            // A Markdown file can be a single line hundreds of megabytes long.
+            val title = input.bufferedReader(Charsets.UTF_8).use { reader ->
+                val candidate = StringBuilder()
+                var first = true
+                var scanned = 0
+                var result: String? = null
+                while (result == null) {
+                    if (scanned++ % 4096 == 0) ensureActive()
+                    val code = reader.read()
+                    if (code < 0 || code == '\r'.code || code == '\n'.code) {
+                        if (candidate.length < 300) {
+                            result = HEADING.matchEntire(candidate)?.groupValues?.get(2)?.trim()?.takeIf { it.isNotBlank() }
+                        }
+                        if (code < 0) break
+                        candidate.clear()
+                    } else if (candidate.length < 300 && !(first && code == 0xFEFF)) {
+                        candidate.append(code.toChar())
+                    }
+                    first = false
+                }
+                result
             }
-            val title = firstHeading
-                ?.let { HEADING.find(it)?.groupValues?.get(2)?.trim() }
-                ?.takeIf { it.isNotBlank() }
-                ?: fileName.substringBeforeLast('.')
-            BookMetadata(title = title)
+            BookMetadata(title = title ?: fileName.substringBeforeLast('.'))
         }
 
     override suspend fun parse(input: InputStream, fileName: String): BookContent =
@@ -58,7 +74,7 @@ class MarkdownBookParser(
             }
         }
 
-        for (line in text.lines()) {
+        for (line in text.lineSequence()) {
             val match = HEADING.find(line)
             if (match != null) {
                 flush()

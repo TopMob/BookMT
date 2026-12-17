@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.TopMob.bookmt.data.importing.DocumentImport
@@ -60,7 +61,8 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity(), VolumeKeyController {
 
-    @Inject lateinit var documentImport: DocumentImport
+    @Inject lateinit var documentImport: dagger.Lazy<DocumentImport>
+    private var waitingForRestore = false
     private lateinit var motionScale: AppMotionScale
     private var importedBookId by mutableStateOf<Long?>(null)
     private val consumedKeys = mutableSetOf<Int>()
@@ -70,11 +72,40 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
 
     /** Localize the whole activity before any view is created, based on the persisted language. */
     override fun attachBaseContext(newBase: Context) {
+        // Even the language fallback opens DataStore. Wait before reading any launch settings.
+        val app = newBase.applicationContext as BookMTApplication
+        waitingForRestore = app.restoreState.value != RestoreState.READY
+        if (waitingForRestore) {
+            super.attachBaseContext(newBase)
+            return
+        }
         val language = AppSettingsDataStore.readLanguageBlocking(newBase)
         super.attachBaseContext(LocaleManager.wrap(newBase, language))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (waitingForRestore) {
+            super.onCreate(savedInstanceState)
+            val progress = android.widget.ProgressBar(this).apply {
+                contentDescription = getString(R.string.backup_restoring)
+            }
+            setContentView(android.widget.FrameLayout(this).apply {
+                addView(progress, android.widget.FrameLayout.LayoutParams(-2, -2, android.view.Gravity.CENTER))
+            })
+            lifecycleScope.launch {
+                val state = (application as BookMTApplication).restoreState.first { it != RestoreState.RUNNING }
+                if (state == RestoreState.READY) {
+                    // Reattach using the restored language, theme and preferences.
+                    recreate()
+                } else {
+                    setContentView(android.widget.TextView(this@MainActivity).apply {
+                        gravity = android.view.Gravity.CENTER
+                        setText(R.string.backup_recovery_failed)
+                    })
+                }
+            }
+            return
+        }
         val launchAppearance = AppearanceLaunchCache.read(this)
         val systemDark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
         setTheme(when (launchAppearance.appTheme.resolve(systemDark)) {
@@ -89,7 +120,7 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         motionScale = AppMotionScale(this).also { it.mode = launchAppearance.motion; it.start() }
         window.decorView.compositionContext = window.decorView.createLifecycleAwareWindowRecomposer(
             coroutineContext = motionScale, lifecycle = lifecycle)
-        if (savedInstanceState == null) importIntent(intent)
+        if (savedInstanceState == null || savedInstanceState.getBoolean("waitingForRestore")) importIntent(intent)
         setContent {
             val viewModel: AppSettingsViewModel = hiltViewModel()
             val settingsState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -123,6 +154,11 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("waitingForRestore", waitingForRestore)
+    }
+
     override fun onPause() {
         consumedKeys.clear()
         super.onPause()
@@ -136,22 +172,14 @@ class MainActivity : ComponentActivity(), VolumeKeyController {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        importIntent(intent)
+        if (!waitingForRestore) importIntent(intent)
     }
 
     private fun importIntent(intent: Intent?) {
-        val uris = when (intent?.action) {
-            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
-            Intent.ACTION_SEND -> listOfNotNull(
-                intent?.let { androidx.core.content.IntentCompat.getParcelableExtra(it, Intent.EXTRA_STREAM, Uri::class.java) }
-            )
-            Intent.ACTION_SEND_MULTIPLE ->
-                intent?.let { androidx.core.content.IntentCompat.getParcelableArrayListExtra(it, Intent.EXTRA_STREAM, Uri::class.java) }.orEmpty()
-            else -> emptyList()
-        }.filter { it.scheme == "content" || it.scheme == "file" }
+        val uris = incomingBookUris(intent)
         if (uris.isEmpty()) return
         lifecycleScope.launch {
-            val result = documentImport.import(uris)
+            val result = documentImport.get().import(uris)
             if (result.bookIds.size == 1) importedBookId = result.bookIds.single()
             if (result.failures.isNotEmpty()) android.widget.Toast.makeText(this@MainActivity,
                 result.failures.joinToString("\n"), android.widget.Toast.LENGTH_LONG).show()
@@ -220,5 +248,25 @@ private fun ApplyLanguageChanges(
         if (LocaleManager.applied != null && state.language != LocaleManager.applied) {
             activity.recreate()
         }
+    }
+}
+
+/** Only accept provider documents from other apps. File paths are private to the receiving process. */
+internal fun incomingBookUris(intent: Intent?): List<Uri> {
+    return try {
+        val candidates: List<*> = when (intent?.action) {
+            Intent.ACTION_VIEW -> listOfNotNull(intent.data)
+            Intent.ACTION_SEND -> listOfNotNull(
+                androidx.core.content.IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java),
+            )
+            Intent.ACTION_SEND_MULTIPLE -> androidx.core.content.IntentCompat
+                .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else -> emptyList<Uri>()
+        }
+        // Older Android versions do not verify the element type of a parcelable list.
+        candidates.filterIsInstance<Uri>().filter { it.scheme == "content" && !it.authority.isNullOrBlank() }.distinct()
+    } catch (_: RuntimeException) {
+        // Malformed extras from a share target must not prevent the library from opening.
+        emptyList()
     }
 }
