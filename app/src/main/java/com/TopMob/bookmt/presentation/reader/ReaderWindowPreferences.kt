@@ -8,6 +8,11 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -89,13 +94,17 @@ fun BrightnessOverride(enabled: Boolean, level: Float) {
 @Composable
 fun BrightnessEdgeStrip(level: Float, onLevelChange: (Float) -> Unit) {
     val activity = LocalContext.current.findActivity()
+    val density = LocalDensity.current
+    val left = WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr)
+    val start = with(density) { maxOf(24.dp, left.toDp()) }
     val currentLevel by rememberUpdatedState(level)
     val latestCommit by rememberUpdatedState(onLevelChange)
     var draft by remember { mutableStateOf<Float?>(null) }
     Box(
         modifier = Modifier
             .fillMaxHeight()
-            .width(32.dp)
+            .offset(x = start)
+            .width(24.dp)
             .pointerInput(activity) {
                 detectVerticalDragGestures(
                     onDragStart = { draft = currentLevel },

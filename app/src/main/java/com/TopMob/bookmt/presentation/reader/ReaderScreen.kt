@@ -6,6 +6,7 @@ import androidx.compose.material3.TextButton
 import com.TopMob.bookmt.presentation.reader.pdf.PdfReaderScreen
 import androidx.compose.ui.res.stringResource
 import com.TopMob.bookmt.R
+import com.TopMob.bookmt.presentation.components.MarkDialogRequest
 import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.presentation.reader.components.ReaderSelection
 import com.TopMob.bookmt.presentation.reader.components.ReaderToolDialogs
@@ -107,7 +108,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
     var scrollLine by remember { mutableStateOf<((Int) -> Unit)?>(null) }
     var goToPage by remember { mutableStateOf<((Int) -> Unit)?>(null) }
     var selection by remember { mutableStateOf<ReaderSelection?>(null) }
-    var selectedMark by remember { mutableStateOf<Bookmark?>(null) }
+    var selectedMark by remember { mutableStateOf<MarkDialogRequest?>(null) }
     val currentMark = remember(state.bookmarks, state.currentOffset) {
         state.bookmarks.firstOrNull {
             it.type == com.TopMob.bookmt.domain.model.BookmarkType.BOOKMARK && it.position == state.currentOffset
@@ -349,7 +350,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                 onNextChapter = viewModel::onNextChapter,
                 bookmarked = currentMark != null,
                 onAddBookmark = {
-                    if (currentMark != null) selectedMark = currentMark else viewModel.onAddBookmarkAtCurrentPage()
+                    if (currentMark != null) selectedMark = MarkDialogRequest(currentMark) else viewModel.onAddBookmarkAtCurrentPage()
                 },
                 onPlayPauseTts = {
                     when (state.tts.status) {
@@ -490,7 +491,9 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                     viewModel.jumpToOffset(it.position)
                     viewModel.onDismissOverlay()
                 },
-                onDelete = { id -> selectedMark = state.bookmarks.firstOrNull { it.id == id } },
+                onDelete = { id ->
+                    selectedMark = state.bookmarks.firstOrNull { it.id == id }?.let { MarkDialogRequest(it, deleting = true) }
+                },
                 onEdit = { editing = it },
             )
         }

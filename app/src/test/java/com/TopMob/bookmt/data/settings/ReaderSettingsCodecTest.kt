@@ -8,6 +8,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReaderSettingsCodecTest {
+    @Test fun pageEffectsAndSilentGuideSurviveSettingsUpdates() {
+        val prefs = mutablePreferencesOf(stringPreferencesKey("page_effect") to "unrecognized")
+        val defaults = prefs.toReaderSettings()
+        assertEquals(PageEffect.PAPER, defaults.pageEffect)
+        assertTrue(defaults.autoHighlightLines)
+        PageEffect.entries.forEach { effect ->
+            prefs.writeReaderSettings(defaults.copy(pageEffect = effect, autoHighlightLines = false))
+            assertEquals(effect, prefs.toReaderSettings().pageEffect)
+            assertFalse(prefs.toReaderSettings().autoHighlightLines)
+        }
+    }
+
     @Test fun `updated installation with no saved settings retains old reader defaults`() {
         val migrated = ReaderSettingsCodec.migrate(emptyPreferences(), legacyInstall = true).toReaderSettings()
         assertEquals(AppThemeMode.DAY, migrated.appearance.appTheme)

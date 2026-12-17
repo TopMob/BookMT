@@ -21,7 +21,7 @@ internal fun Modifier.paperTurn(
     paper: Color,
     touchHeight: () -> Float,
 ) = graphicsLayer {
-    val distance = pager.getOffsetDistanceInPages(index)
+    val distance = (index - pager.currentPage) - pager.currentPageOffsetFraction
     translationX = if (abs(distance) < 1f) -distance * size.width else 0f
 }.drawWithCache {
     val w = size.width
@@ -34,7 +34,7 @@ internal fun Modifier.paperTurn(
         Color.White.copy(alpha = 0.21f), Color.Black.copy(alpha = 0.07f)), -shadeWidth, 0f)
 
     onDrawWithContent {
-        val distance = pager.getOffsetDistanceInPages(index)
+        val distance = (index - pager.currentPage) - pager.currentPageOffsetFraction
         if (abs(distance) >= 1f || w <= 0f || h <= 0f) return@onDrawWithContent
         if (distance == 0f) {
             drawContent()
