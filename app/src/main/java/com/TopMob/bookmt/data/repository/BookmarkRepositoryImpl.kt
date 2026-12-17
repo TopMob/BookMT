@@ -6,6 +6,7 @@ import com.TopMob.bookmt.data.mapper.toDomain
 import com.TopMob.bookmt.data.mapper.toEntity
 import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.domain.repository.BookmarkRepository
+import com.TopMob.bookmt.domain.model.BookmarkType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
@@ -23,7 +24,8 @@ class BookmarkRepositoryImpl(
 
     override suspend fun addBookmark(bookmark: Bookmark): Long = withContext(dispatchers.io) {
         val stamped = if (bookmark.timestamp == 0L) bookmark.copy(timestamp = now()) else bookmark
-        bookmarkDao.insert(stamped.toEntity())
+        if (stamped.type == BookmarkType.BOOKMARK) bookmarkDao.addPoint(stamped.toEntity())
+        else bookmarkDao.insert(stamped.toEntity())
     }
 
     override suspend fun updateBookmark(bookmark: Bookmark) = withContext(dispatchers.io) {

@@ -135,6 +135,14 @@ fun GlobalBookmarksScreen(
     val exporter = rememberLauncherForActivityResult(com.TopMob.bookmt.presentation.util.LocalCreateDocument("text/plain")) { uri ->
         viewModel.finishExport(uri)
     }
+    var pendingExport by remember { mutableStateOf<List<LibraryBookmark>?>(null) }
+    pendingExport?.let { marks ->
+        com.TopMob.bookmt.presentation.components.ConfirmMarkOutput(marks.size, false, { pendingExport = null }) {
+            pendingExport = null
+            viewModel.selectForExport(marks)
+            exporter.launch("bookmt-notes.txt")
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { viewModel.events.collect { snackbar.showSnackbar(it) } }
     Scaffold(snackbarHost = { SnackbarHost(snackbar) }, topBar = {
@@ -142,8 +150,7 @@ fun GlobalBookmarksScreen(
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.action_back)) }
         }, actions = {
             IconButton(enabled = visible.isNotEmpty(), onClick = {
-                viewModel.selectForExport(visible)
-                exporter.launch("bookmt-notes.txt")
+                pendingExport = visible.toList()
             }) { Icon(Icons.Filled.SaveAlt, stringResource(R.string.offline_export_notes)) }
         })
     }) { padding ->

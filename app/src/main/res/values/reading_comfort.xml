@@ -1,0 +1,10 @@
+<resources>
+    <string name="marks_export">Save displayed marks to TXT?</string>
+    <string name="marks_send">Share marks from this book?</string>
+    <string name="marks_count">Number of marks — %1$d</string>
+    <string name="mark_details">Bookmark details</string>
+    <string name="mark_remove">Delete this mark?</string>
+    <string name="switch_palette">Switch theme</string>
+    <string name="share_book_marks">Share marks</string>
+    <string name="share_failed">Unable to share. Try saving the marks as TXT.</string>
+</resources>

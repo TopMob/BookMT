@@ -1,0 +1,10 @@
+<resources>
+    <string name="marks_export">Сохранить показанные отметки в TXT?</string>
+    <string name="marks_send">Поделиться отметками из этой книги?</string>
+    <string name="marks_count">Количество отметок — %1$d</string>
+    <string name="mark_details">Сведения о закладке</string>
+    <string name="mark_remove">Удалить отметку?</string>
+    <string name="switch_palette">Переключить тему</string>
+    <string name="share_book_marks">Поделиться отметками</string>
+    <string name="share_failed">Не удалось поделиться. Попробуйте сохранить отметки в TXT.</string>
+</resources>

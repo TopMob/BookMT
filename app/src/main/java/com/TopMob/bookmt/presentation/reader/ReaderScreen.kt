@@ -1,6 +1,7 @@
 package com.TopMob.bookmt.presentation.reader
 
 import android.content.Intent
+import kotlinx.coroutines.launch
 import androidx.compose.material3.TextButton
 import com.TopMob.bookmt.presentation.reader.pdf.PdfReaderScreen
 import androidx.compose.ui.res.stringResource
@@ -103,6 +104,13 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
     var scrollLine by remember { mutableStateOf<((Int) -> Unit)?>(null) }
     var goToPage by remember { mutableStateOf<((Int) -> Unit)?>(null) }
     var selection by remember { mutableStateOf<ReaderSelection?>(null) }
+    var selectedMark by remember { mutableStateOf<Bookmark?>(null) }
+    val currentMark = remember(state.bookmarks, state.currentOffset) {
+        state.bookmarks.firstOrNull {
+            it.type == com.TopMob.bookmt.domain.model.BookmarkType.BOOKMARK && it.position == state.currentOffset
+        }
+    }
+    var pendingShare by remember { mutableStateOf<List<Bookmark>?>(null) }
     var editing by remember { mutableStateOf<Bookmark?>(null) }
     val context = LocalContext.current
     var showTtsLicense by remember { mutableStateOf(false) }
@@ -146,6 +154,39 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             startAfterLicense = true
         })
     val snackbar = remember { SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    selectedMark?.let {
+        com.TopMob.bookmt.presentation.components.MarkDetails(it, { selectedMark = null }, viewModel::onDeleteBookmark)
+    }
+    pendingShare?.let { marks ->
+        com.TopMob.bookmt.presentation.components.ConfirmMarkOutput(marks.size, true, { pendingShare = null }) {
+            pendingShare = null
+            scope.launch {
+                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    buildString {
+                        appendLine(state.book?.title.orEmpty())
+                        for (mark in marks.sortedBy { it.position }) {
+                            appendLine()
+                            appendLine(mark.chapterTitle.orEmpty())
+                            appendLine(mark.textSnippet)
+                            mark.note?.let { appendLine(it) }
+                            if (length > 100_000) break
+                        }
+                    }
+                }
+                if (text.length <= 100_000) {
+                    try {
+                        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                            .putExtra(Intent.EXTRA_TEXT, text), null))
+                        return@launch
+                    } catch (_: android.content.ActivityNotFoundException) {
+                    } catch (_: SecurityException) {
+                    }
+                }
+                snackbar.showSnackbar(context.getString(R.string.share_failed))
+            }
+        }
+    }
     LaunchedEffect(
         state.autoPaging,
         state.showControls,
@@ -266,19 +307,9 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
             onGoTo = { viewModel.onShowOverlay(ReaderOverlay.GO_TO) },
             onReturn = if (state.canReturn) viewModel::returnToPreviousPosition else null,
             onAutoPage = viewModel::toggleAutoPaging,
-            onShareNotes = if (state.bookmarks.isNotEmpty()) {
-                {
-                    val text = buildString {
-                        appendLine(state.book?.title.orEmpty())
-                        state.bookmarks.sortedBy { it.position }.forEach {
-                            appendLine(); appendLine(it.chapterTitle.orEmpty()); appendLine(it.textSnippet)
-                            it.note?.let { note -> appendLine(note) }
-                        }
-                    }
-                    context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, text), null))
-                }
-            } else null,
+            onShareNotes = if (state.bookmarks.isEmpty()) null else {
+                { pendingShare = state.bookmarks.toList() }
+            },
             onToggleTheme = {
                 val dark = theme == com.TopMob.bookmt.domain.model.ReaderTheme.NIGHT ||
                     theme == com.TopMob.bookmt.domain.model.ReaderTheme.AMOLED_BLACK ||
@@ -301,7 +332,10 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                 activeVoiceId = state.tts.activeVoiceId,
                 onPrevChapter = viewModel::onPrevChapter,
                 onNextChapter = viewModel::onNextChapter,
-                onAddBookmark = viewModel::onAddBookmarkAtCurrentPage,
+                bookmarked = currentMark != null,
+                onAddBookmark = {
+                    if (currentMark != null) selectedMark = currentMark else viewModel.onAddBookmarkAtCurrentPage()
+                },
                 onPlayPauseTts = {
                     when (state.tts.status) {
                         TtsStatus.PLAYING, TtsStatus.PREPARING -> viewModel.onPauseTts()
@@ -441,7 +475,7 @@ private fun ReaderScreenContent(onNavigateBack: () -> Unit, viewModel: ReaderVie
                     viewModel.jumpToOffset(it.position)
                     viewModel.onDismissOverlay()
                 },
-                onDelete = viewModel::onDeleteBookmark,
+                onDelete = { id -> selectedMark = state.bookmarks.firstOrNull { it.id == id } },
                 onEdit = { editing = it },
             )
         }

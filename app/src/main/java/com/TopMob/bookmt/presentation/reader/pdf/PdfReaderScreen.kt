@@ -76,6 +76,7 @@ private val PdfNightColorFilter = ColorFilter.colorMatrix(
 fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewModel()) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var selectedMark by remember { mutableStateOf<com.TopMob.bookmt.domain.model.Bookmark?>(null) }
     var showBookmarks by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
@@ -181,13 +182,13 @@ fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewMode
                     IconButton(
                         enabled = state.count > 0,
                         onClick = {
-                            if (currentPageBookmark != null) model.deleteBookmark(currentPageBookmark.id)
+                            if (currentPageBookmark != null) selectedMark = currentPageBookmark
                             else model.addBookmark(label)
                         },
                     ) {
                         Icon(
                             imageVector = if (currentPageBookmark != null) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = stringResource(R.string.reader_add_bookmark),
+                            contentDescription = stringResource(if (currentPageBookmark != null) R.string.mark_details else R.string.reader_add_bookmark),
                         )
                     }
                 }
@@ -283,8 +284,11 @@ fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewMode
         PdfBookmarksDialog(
             bookmarks = state.bookmarks,
             onSelectPage = model::goTo,
-            onDelete = model::deleteBookmark,
+            onDelete = { id -> selectedMark = state.bookmarks.firstOrNull { it.id == id } },
             onDismiss = { showBookmarks = false },
         )
+    }
+    selectedMark?.let {
+        com.TopMob.bookmt.presentation.components.MarkDetails(it, { selectedMark = null }, model::deleteBookmark)
     }
 }

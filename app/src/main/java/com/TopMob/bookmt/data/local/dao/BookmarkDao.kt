@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Transaction
 import com.TopMob.bookmt.data.local.entity.BookmarkEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -24,6 +25,13 @@ interface BookmarkDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(bookmark: BookmarkEntity): Long
+
+    @Query("SELECT id FROM bookmarks WHERE book_id = :bookId AND type = 'BOOKMARK' AND position = :position ORDER BY id LIMIT 1")
+    suspend fun findPoint(bookId: Long, position: Int): Long?
+
+    @Transaction
+    suspend fun addPoint(bookmark: BookmarkEntity): Long =
+        findPoint(bookmark.bookId, bookmark.position) ?: insert(bookmark)
 
     @Update
     suspend fun update(bookmark: BookmarkEntity)

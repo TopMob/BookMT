@@ -20,7 +20,7 @@ import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -103,19 +103,14 @@ fun ReaderTopBar(
                         R.string.settings_title to onSettings,
                         R.string.reader_go_to_page to onGoTo,
                         R.string.reader_auto_page to onAutoPage,
+                        R.string.switch_palette to onToggleTheme,
                     ).forEach { (label, action) ->
                         DropdownMenuItem(text = { Text(stringResource(label)) }, onClick = { menu = false; action() })
                     }
-                    if (onShareNotes != null) DropdownMenuItem(text = { Text(stringResource(R.string.reader_share_notes)) },
+                    if (onShareNotes != null) DropdownMenuItem(text = { Text(stringResource(R.string.share_book_marks)) },
                         onClick = { menu = false; onShareNotes() })
                     if (onReturn != null) DropdownMenuItem(text = { Text(stringResource(R.string.reader_return)) },
                         onClick = { menu = false; onReturn() })
-                }
-                IconButton(onClick = onToggleTheme) {
-                    Icon(
-                        Icons.Filled.Palette,
-                        contentDescription = stringResource(R.string.settings_theme),
-                    )
                 }
             },
         )
@@ -138,6 +133,7 @@ fun ReaderBottomBar(
     activeVoiceId: String?,
     onPrevChapter: () -> Unit,
     onNextChapter: () -> Unit,
+    bookmarked: Boolean,
     onAddBookmark: () -> Unit,
     onPlayPauseTts: () -> Unit,
     onStopTts: () -> Unit,
@@ -213,8 +209,8 @@ fun ReaderBottomBar(
                 ) {
                     IconButton(onClick = onAddBookmark) {
                         Icon(
-                            Icons.Filled.Bookmark,
-                            contentDescription = stringResource(R.string.reader_add_bookmark),
+                            if (bookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                            contentDescription = stringResource(if (bookmarked) R.string.mark_details else R.string.reader_add_bookmark),
                         )
                     }
 
