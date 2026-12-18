@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ru">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>BookMT · Книжная полка</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: #f8eedb;
+      background: #141616;
+      font: 15px system-ui;
+      min-height: 100dvh;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+    }
+    header,
+    footer,
+    section,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    header,
+    footer {
+      padding: 22px 5vw;
+      justify-content: space-between;
+    }
+    header {
+      border-bottom: 1px solid #ffffff16;
+    }
+    strong {
+      font: 26px Georgia;
+      letter-spacing: -1px;
+    }
+    strong span,
+    output {
+      color: #edbf7c;
+    }
+    button {
+      cursor: pointer;
+      background: #ffffff09;
+      color: inherit;
+      border: 1px solid #ffffff30;
+      border-radius: 30px;
+      font: inherit;
+      padding: 10px 19px;
+    }
+    button:hover {
+      background: #ffffff19;
+    }
+    main {
+      position: relative;
+      min-height: 340px;
+      overflow: hidden;
+      isolation: isolate;
+      background: radial-gradient(
+        ellipse at 50% 32%,
+        #45423c,
+        #232526 64%,
+        #151718
+      );
+    }
+    canvas,
+    #shelf {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    #shelf {
+      height: auto;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      gap: 6%;
+      pointer-events: none;
+    }
+    #shelf img {
+      box-shadow: 0 12px 25px #000b;
+      border-radius: 4px 8px 8px 4px;
+      filter: brightness(0.72);
+    }
+    #shelf:before {
+      content: '';
+      position: absolute;
+      inset: auto 0 0;
+      height: 20px;
+      transform: translateY(100%);
+      background: linear-gradient(#ac8761, #58412c 30%, #34241b);
+      box-shadow: 0 24px 40px #0009;
+    }
+    #shelf:after {
+      content: '';
+      position: absolute;
+      inset: auto 0 0;
+      height: 25px;
+      background: linear-gradient(#392c20, #846244);
+      z-index: -1;
+    }
+    #action {
+      background: #efc586;
+      color: #211d19;
+      font-weight: 600;
+      min-width: 165px;
+    }
+    footer {
+      border-top: 1px solid #ffffff14;
+      flex-wrap: wrap;
+    }
+    input {
+      accent-color: #e4b978;
+      max-width: 38vw;
+    }
+    output {
+      font-variant-numeric: tabular-nums;
+      min-width: 83px;
+    }
+    #skip {
+      position: absolute;
+      right: 4%;
+      bottom: 4%;
+      background: #151718bb;
+    }
+    @media (max-width: 740px) {
+      footer,
+      section {
+        justify-content: center;
+        gap: 12px;
+      }
+      footer {
+        flex-direction: column;
+      }
+      header,
+      footer {
+        padding: 14px;
+      }
+      body {
+        font-size: 13px;
+      }
+      label {
+        gap: 9px;
+      }
+      button {
+        padding: 9px 13px;
+      }
+    }
+  </style>
+  <header>
+    <strong>Book<span>MT</span></strong>
+    <section>
+      <button id="cover">Своя обложка</button
+      ><input
+        id="file"
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        hidden
+      />
+    </section>
+  </header>
+  <main>
+    <div id="shelf"></div>
+    <canvas></canvas><button id="skip" hidden>Пропустить</button>
+  </main>
+  <footer>
+    <label
+      >Страница
+      <input
+        id="page"
+        type="range"
+        min="1"
+        max="320"
+        value="185" /><output></output
+    ></label>
+    <section>
+      <button id="action">Открыть книгу</button
+      ><button id="save">Скачать GLB</button>
+    </section>
+  </footer>
+  <script src="preview.js"></script>
+</html>
