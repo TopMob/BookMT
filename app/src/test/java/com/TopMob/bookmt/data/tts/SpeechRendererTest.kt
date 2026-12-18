@@ -1,0 +1,148 @@
+package com.TopMob.bookmt.data.tts
+
+import com.TopMob.bookmt.domain.model.SpeakerRole
+import com.TopMob.bookmt.domain.model.TextSegment
+import com.TopMob.bookmt.domain.model.VoiceProfile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import java.nio.ByteBuffer
+
+class SpeechRendererTest {
+    private val indexer = TeraUnicodeIndexer(IntArray(65_536) { it })
+    private val voice = VoiceProfile("f1", "Narrator", "ru_f1", "")
+    private val segment = TextSegment("замок", SpeakerRole.NARRATOR, 120, pauseAfterMs = 320)
+
+    private fun accent(rules: PronunciationOverrides? = null) = RuAccent(
+        BinaryAccentTable(ByteBuffer.wrap("BMTA\u0000\u0000\u0000\u0000".toByteArray())),
+        BinaryStringMap(ByteBuffer.wrap("BMTM\u0000\u0000\u0000\u0000".toByteArray())),
+        overrides = rules,
+    )
+
+    @Test fun contextChangesOnlyTargetPronunciationAndCacheEntry() = runTest {
+        val session = RecordingSession(accent())
+        val renderer = renderer(session)
+        val original = renderer.render(segment, voice, 1)!!
+        val door = segment.copy(contextBefore = "дверной")
+        val changed = renderer.render(door, voice, 1)!!
+        assertNotSame(original.audio, changed.audio)
+        assertSame(door, changed.segment)
+        assertSame(changed.audio, renderer.render(door, voice, 1)!!.audio)
+        renderer.render(segment.copy(text = "Я плачу", contextAfter = "за билет"), voice, 1)
+        assertEquals(listOf("замок", "зам+ок", "Я плач+у"), session.spoken)
+    }
+
+    @Test fun authorThenBookThenGlobalRulesTakePriorityOverContext() = runTest {
+        val session = RecordingSession(accent(object : PronunciationOverrides {
+            override val revision = 0L
+            override fun lookup(bookId: Long?, word: String): String? = when (bookId) {
+                1L -> "зам+ок"
+                null -> "з+амок"
+                else -> null
+            }
+        }))
+        val renderer = renderer(session)
+        val door = segment.copy(contextBefore = "дверной")
+        renderer.render(door, voice, 1)
+        val global = renderer.render(door, voice, 2)!!
+        val explicit = renderer.render(door.copy(text = "за\u0301мок"), voice, 1)!!
+        assertSame(global.audio, explicit.audio)
+        assertEquals(listOf("зам+ок", "з+амок"), session.spoken)
+    }
+
+    @Test fun changedPronunciationRefreshesPrefetchedAudioAndTeraTokensButKeepsDurationAndVoice() = runTest {
+        val provider = object : RussianPronunciation {
+            override var revision = 0L
+            override fun annotate(input: PronunciationInput) = if (revision == 0L) "з+амок" else "зам+ок"
+        }
+        val session = RecordingSession(provider)
+        val renderer = renderer(session)
+        val queued = renderer.render(segment, voice, 7)!!
+        assertSame(queued, renderer.current(queued))
+        provider.revision++
+        val refreshed = renderer.current(queued)!!
+        assertNotSame(queued.audio, refreshed.audio)
+        assertSame(segment, refreshed.segment)
+        assertEquals(7L, refreshed.bookId)
+        assertEquals(voice, refreshed.voice)
+        assertEquals(listOf("з+амок", "зам+ок"), session.spoken)
+        val (first, second) = session.spoken.map { TeraTtsTextPrep.encode(it, "ru", indexer)!! }
+        assertFalse(first.modelIds.contentEquals(second.modelIds))
+        assertArrayEquals(first.durationIds, second.durationIds)
+        val other = voice.copy(id = "m1", modelAssetPath = "ru_m1")
+        assertNotSame(refreshed.audio, renderer.render(segment, other, 7)!!.audio)
+        assertEquals(listOf(voice, voice, other), session.voices)
+    }
+
+    @Test fun expandedNumbersAreAnnotatedOnceBeforeSplittingAndEnglishBypassesRussianRules() = runTest {
+        val inputs = mutableListOf<PronunciationInput>()
+        val session = RecordingSession(RussianPronunciation { inputs += it; it.text })
+        val long = segment.copy(text = "123456789 ".repeat(20))
+        val renderer = renderer(session)
+        val rendered = renderer.render(long, voice, 3)!!
+        assertSame(long, rendered.segment)
+        assertTrue(session.spoken.size > 1)
+        assertEquals(SpeechTextNormalizer.normalize(long.text).text, session.spoken.joinToString(" "))
+        assertEquals(long.pauseAfterMs, session.clauses.last().pauseAfterMs)
+        assertTrue(session.clauses.dropLast(1).all { it.pauseAfterMs == 100 })
+        renderer.render(segment.copy(text = "The castle"), voice, 3)
+        assertEquals("The castle", session.spoken.last())
+        assertEquals(3L, inputs.single().bookId)
+    }
+
+    @Test fun stopDuringPronunciationPreventsNativeSynthesis() = runTest {
+        var stopped = false
+        val session = RecordingSession(RussianPronunciation { stopped = true; it.text })
+        val renderer = SpeechRenderer(session, { stopped }) { "Empty PCM" }
+        try {
+            renderer.render(segment, voice, 1)
+            fail("Expected cancellation")
+        } catch (_: CancellationException) {
+            assertTrue(session.spoken.isEmpty())
+        }
+    }
+
+    @Test fun stressMarkersDoNotIntroduceAnExtraPauseAtTheLengthLimit() {
+        val text = "д+ома ".repeat(48).trim()
+        assertEquals(listOf(SpeechClause(text, 320)), teraClauses(text, 320))
+    }
+
+    @Test fun importedModelsDoNotReceiveTeraMarkupOrNeighboringText() = runTest {
+        val session = RecordingSession(null)
+        renderer(session).render(segment.copy(contextBefore = "дверной"), voice, 1)
+        assertEquals(listOf("замок"), session.spoken)
+    }
+
+    private fun renderer(session: TtsSynthesisSession) = SpeechRenderer(session, { false }) { "Empty PCM" }
+
+    private inner class RecordingSession(private val accentizer: RussianPronunciation?) : TtsSynthesisSession {
+        val spoken = mutableListOf<String>()
+        val voices = mutableListOf<VoiceProfile>()
+        var clauses = emptyList<SpeechClause>()
+        override val pronunciationRevision get() = accentizer?.revision ?: 0L
+
+        override fun prepareClauses(
+            segment: TextSegment,
+            normalized: SpeechTextNormalizer.NormalizedSpeech,
+            bookId: Long?,
+        ): List<SpeechClause> {
+            clauses = if (accentizer == null) super.prepareClauses(segment, normalized, bookId)
+            else TeraTtsTextPrep.prepareClauses(segment, normalized, bookId, indexer, accentizer)
+            return clauses
+        }
+
+        override fun synthesize(
+            text: String,
+            voice: VoiceProfile,
+            language: String,
+            isCancelled: () -> Boolean,
+        ): SynthesizedAudio {
+            spoken += text
+            voices += voice
+            return SynthesizedAudio(FloatArray(800) { 0.1f }, 16_000)
+        }
+
+        override fun release() = Unit
+    }
+}

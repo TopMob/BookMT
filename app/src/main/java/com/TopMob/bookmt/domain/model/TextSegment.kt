@@ -19,6 +19,8 @@ data class TextSegment(
     val speakerName: String? = null,
     val sourceEndOffset: Int? = null,
     val pauseAfterMs: Int = 0,
+    val contextBefore: String = "",
+    val contextAfter: String = "",
 ) {
     val endOffset: Int get() = sourceEndOffset ?: (startOffset + text.length)
 }

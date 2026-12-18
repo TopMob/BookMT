@@ -1,6 +1,7 @@
 package com.TopMob.bookmt.data.tts
 
 import android.content.Context
+import com.TopMob.bookmt.domain.model.TextSegment
 import com.TopMob.bookmt.domain.model.VoiceProfile
 import com.k2fsa.sherpa.onnx.GenerationConfig
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -38,6 +39,21 @@ data class TtsModelDescriptor(
 
 /** Active native synthesis session for a single [TtsModelBackend]. */
 interface TtsSynthesisSession {
+    val pronunciationRevision: Long get() = 0L
+
+    fun prepareClauses(
+        segment: TextSegment,
+        normalized: SpeechTextNormalizer.NormalizedSpeech,
+        bookId: Long?,
+    ): List<SpeechClause> = splitIntoSpeechClauses(normalized.text, segment.pauseAfterMs)
+
+    fun synthesizePrepared(
+        clause: SpeechClause,
+        voice: VoiceProfile,
+        language: String,
+        isCancelled: () -> Boolean,
+    ): SynthesizedAudio = synthesize(clause.text, voice, language, isCancelled)
+
     fun synthesize(
         text: String,
         voice: VoiceProfile,

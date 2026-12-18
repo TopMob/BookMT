@@ -8,7 +8,6 @@ import com.TopMob.bookmt.R
 import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.domain.tts.*
-import com.k2fsa.sherpa.onnx.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
@@ -31,25 +30,12 @@ class OnnxTtsEngine(
     private val nativeMutex = Mutex()
     private val cleanupScope = CoroutineScope(SupervisorJob() + dispatchers.default)
     private var activeBackend: TtsModelBackend? = null
-    private var session: TtsSynthesisSession? = null
+    private var renderer: SpeechRenderer? = null
     @Volatile private var runtimeGeneration = 0L
     private var assignment: VoiceAssignment? = null
     @Volatile private var stopped = true
     @Volatile private var paused = false
     private val audioLock = Any()
-    // 16 MiB of float PCM, also bound the number of short cached phrases.
-    private val audioCache = LinkedHashMap<CachedAudioKey, SynthesizedAudio>(8, 0.75f, true)
-    private fun cacheAudio(key: CachedAudioKey, audio: SynthesizedAudio) = synchronized(audioCache) {
-        val maxSamples = 16 * 1024 * 1024 / Float.SIZE_BYTES
-        if (audio.samples.size > maxSamples) return@synchronized
-        audioCache[key] = audio
-        var size = audioCache.values.sumOf { it.samples.size }
-        val oldest = audioCache.values.iterator()
-        while (audioCache.size > 6 || size > maxSamples) {
-            size -= oldest.next().samples.size
-            oldest.remove()
-        }
-    }
     private var track: AudioTrack? = null
     private var trackFramesWritten = 0L
     private var trackPlaybackSpeed = 1f
@@ -96,17 +82,20 @@ class OnnxTtsEngine(
                 withTimeout(10_000) { TtsPlaybackService.readySession.first { it == runtimeGeneration } }
                 ensureRunning()
                 val nextBackend = backendResolver(assignment.narrator)
-                if (session != null && activeBackend?.descriptor?.id != nextBackend.descriptor.id) {
-                    session?.release()
-                    session = null
-                    synchronized(audioCache) { audioCache.clear() }
+                if (renderer != null && activeBackend?.descriptor?.id != nextBackend.descriptor.id) {
+                    renderer?.release()
+                    renderer = null
                 }
                 activeBackend = nextBackend
-                if (session == null) session = nextBackend.createSession(context)
+                if (renderer == null) {
+                    renderer = SpeechRenderer(nextBackend.createSession(context), { stopped }) {
+                        context.getString(R.string.tts_error_empty_audio)
+                    }
+                }
                 ensureRunning()
             } catch (e: Throwable) {
-                session?.release()
-                session = null
+                renderer?.release()
+                renderer = null
                 fail(e)
                 throw e
             }
@@ -123,85 +112,25 @@ class OnnxTtsEngine(
                 ContextCompat.registerReceiver(context, noisyReceiver,
                     IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
                 receiverRegistered = true
-                val activeSession = checkNotNull(session) { context.getString(R.string.tts_error_not_prepared) }
+                val activeRenderer = checkNotNull(renderer) { context.getString(R.string.tts_error_not_prepared) }
                 val voices = checkNotNull(assignment)
-                // Bound prefetched passages and keep all native calls on one producer.
+                val bookId = state.value.bookId
                 segments.mapNotNull { segment ->
-                    val normalized = SpeechTextNormalizer.normalize(segment.text)
-                    if (normalized.text.none(Char::isLetterOrDigit)) null else segment to normalized
-                }.map { (segment, normalized) ->
                     awaitUnpaused()
-                    val voice = voices.voiceFor(segment.role)
-                    val speedSplit = SpeechAudio.splitSpeed(voice.speed)
-                    val cacheKey = CachedAudioKey(
-                        startOffset = segment.startOffset,
-                        text = normalized.text,
-                        voiceId = voice.id,
-                        speed = speedSplit.synthesisSpeed,
-                        pauseAfterMs = segment.pauseAfterMs,
-                    )
-                    val cached = synchronized(audioCache) { audioCache[cacheKey] }
-                    if (cached != null) {
-                        return@map Triple(segment, cached, speedSplit.playbackSpeed)
-                    }
-                    val job = currentCoroutineContext()[Job]!!
-                    val clauses = if (activeBackend?.descriptor?.kind == TtsModelKind.TERATTS) {
-                        teraClauses(normalized.text, segment.pauseAfterMs)
-                    } else {
-                        splitIntoSpeechClauses(normalized.text, segment.pauseAfterMs)
-                    }
-                    var sampleRate = 0
-                    val renderedChunks = ArrayList<FloatArray>(clauses.size)
-                    val synthVoice = voice.copy(speed = speedSplit.synthesisSpeed)
-                    for (clause in clauses) {
-                        val audio = activeSession.synthesize(
-                            text = clause.text,
-                            voice = synthVoice,
-                            language = normalized.language,
-                        ) { stopped || !job.isActive }
-                        ensureRunning()
-                        if (audio.samples.isNotEmpty()) {
-                            sampleRate = audio.sampleRate
-                            val scaledPause = (clause.pauseAfterMs / speedSplit.synthesisSpeed).toInt()
-                            val trimmed = SpeechAudio.trimAndPad(
-                                samples = audio.samples,
-                                rate = audio.sampleRate,
-                                pauseMs = scaledPause,
-                            )
-                            val speechSamples = (trimmed.size - (audio.sampleRate.toLong() * scaledPause.coerceIn(0, 3000) / 1000).toInt()).coerceAtLeast(0)
-                            SpeechAudio.normalizeLoudness(trimmed, speechSamples)
-                            renderedChunks += trimmed
-                        }
-                    }
-                    check(renderedChunks.isNotEmpty() && sampleRate > 0) {
-                        context.getString(R.string.tts_error_empty_audio)
-                    }
-                    val combined = if (renderedChunks.size == 1) {
-                        renderedChunks[0]
-                    } else {
-                        val total = renderedChunks.sumOf { it.size }
-                        FloatArray(total).also { out ->
-                            var pos = 0
-                            for (chunk in renderedChunks) {
-                                chunk.copyInto(out, pos)
-                                pos += chunk.size
-                            }
-                        }
-                    }
-                    val synthesized = SynthesizedAudio(combined, sampleRate)
-                    cacheAudio(cacheKey, synthesized)
-                    Triple(segment, synthesized, speedSplit.playbackSpeed)
-                }.buffer(2).flowOn(dispatchers.default).collect { (segment, audio, playbackSpeed) ->
+                    activeRenderer.render(segment, voices.voiceFor(segment.role), bookId)
+                }.buffer(2).flowOn(dispatchers.default).collect { queued ->
                     awaitUnpaused()
-                    play(audio.samples, audio.sampleRate, playbackSpeed, segment, voices.voiceFor(segment.role).id)
+                    val current = activeRenderer.current(queued) ?: return@collect
+                    val audio = current.audio
+                    play(audio.samples, audio.sampleRate, current.playbackSpeed, current.segment, current.voice.id)
                     ensureRunning()
                 }
                 drainTrack()
                 mutableState.update { it.copy(status = TtsStatus.IDLE, currentSegment = null) }
             } catch (e: Throwable) {
                 if (e !is CancellationException) {
-                    session?.release()
-                    session = null
+                    renderer?.release()
+                    renderer = null
                 }
                 fail(e)
                 throw e
@@ -355,9 +284,8 @@ class OnnxTtsEngine(
             nativeMutex.withLock {
                 // A new reader may have started before asynchronous cleanup acquires the lock.
                 if (generation == runtimeGeneration && !state.value.status.isActive) {
-                    session?.release()
-                    session = null
-                    synchronized(audioCache) { audioCache.clear() }
+                    renderer?.release()
+                    renderer = null
                 }
             }
         }
@@ -391,30 +319,7 @@ class OnnxTtsEngine(
     }
 }
 
-private data class CachedAudioKey(
-    val startOffset: Int,
-    val text: String,
-    val voiceId: String,
-    val speed: Float,
-    val pauseAfterMs: Int,
-)
-
-/** Expanding dates and amounts can exceed the original source segment limit. */
-internal fun teraClauses(text: String, finalPauseMs: Int): List<SpeechClause> {
-    val result = mutableListOf<SpeechClause>()
-    var start = 0
-    while (text.length - start > 240) {
-        val space = text.lastIndexOf(' ', start + 240)
-        val end = if (space > start) space else text.indexOf(' ', start + 240)
-        if (end < 0) break
-        result += SpeechClause(text.substring(start, end), 100)
-        start = end + 1
-    }
-    result += SpeechClause(text.substring(start), finalPauseMs)
-    return result
-}
-
-internal data class SpeechClause(
+data class SpeechClause(
     val text: String,
     val pauseAfterMs: Int,
 )

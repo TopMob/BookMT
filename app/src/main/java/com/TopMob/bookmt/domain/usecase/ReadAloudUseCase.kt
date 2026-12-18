@@ -184,6 +184,8 @@ class ReadAloudUseCase {
                     speakerName = speakerName,
                     sourceEndOffset = baseOffset + contentEnd,
                     pauseAfterMs = pause,
+                    contextBefore = contextBefore(text, cursor),
+                    contextAfter = if (sentence) "" else contextAfter(text, contentEnd),
                 ),
             )
             cursor = next
@@ -216,7 +218,31 @@ class ReadAloudUseCase {
         return null
     }
 
+    private fun contextBefore(text: String, start: Int): String {
+        if (start == 0 || !text[start - 1].isWhitespace()) return ""
+        val lower = maxOf(0, start - CONTEXT_CHARS)
+        var i = start
+        while (i > lower && text[i - 1] !in CONTEXT_END) i--
+        if (i == lower && i > 0 && !text[i - 1].isWhitespace()) {
+            while (i < start && !text[i].isWhitespace()) i++
+        }
+        return text.substring(i, start).trim()
+    }
+
+    private fun contextAfter(text: String, end: Int): String {
+        if (end == text.length || !text[end].isWhitespace()) return ""
+        val upper = end + minOf(CONTEXT_CHARS, text.length - end)
+        var i = end
+        while (i < upper && text[i] !in CONTEXT_END) i++
+        if (i == upper && i < text.length && !text[i].isWhitespace()) {
+            while (i > end && !text[i - 1].isWhitespace()) i--
+        }
+        return text.substring(end, i).trim()
+    }
+
     private companion object {
+        const val CONTEXT_CHARS = 96
+        const val CONTEXT_END = ".!?…\n\r"
         const val ANALYZE_CHUNK_CHARS = 4096
     }
 }

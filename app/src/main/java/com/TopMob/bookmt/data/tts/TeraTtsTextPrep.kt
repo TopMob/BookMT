@@ -1,5 +1,6 @@
 package com.TopMob.bookmt.data.tts
 
+import com.TopMob.bookmt.domain.model.TextSegment
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -69,10 +70,29 @@ internal object TeraTtsTextPrep {
         rawText: String,
         language: String,
         indexer: TeraUnicodeIndexer,
-        accentizer: RuAccent? = null,
-    ): PreparedTeraText? {
-        val trimmed = rawText.trim()
-        if (trimmed.isEmpty()) return null
+        accentizer: RussianPronunciation? = null,
+    ): PreparedTeraText? = encode(pronounce(PronunciationInput(rawText), language, indexer, accentizer), language, indexer)
+
+    fun prepareClauses(
+        segment: TextSegment,
+        normalized: SpeechTextNormalizer.NormalizedSpeech,
+        bookId: Long?,
+        indexer: TeraUnicodeIndexer,
+        accentizer: RussianPronunciation,
+    ): List<SpeechClause> {
+        val input = PronunciationInput(normalized.text, segment.contextBefore, segment.contextAfter, bookId)
+        val text = pronounce(input, normalized.language, indexer, accentizer)
+        return if (text.isEmpty()) emptyList() else teraClauses(text, segment.pauseAfterMs)
+    }
+
+    private fun pronounce(
+        input: PronunciationInput,
+        language: String,
+        indexer: TeraUnicodeIndexer,
+        accentizer: RussianPronunciation?,
+    ): String {
+        val trimmed = input.text.trim()
+        if (trimmed.isEmpty()) return ""
 
         val langTag = if (language.lowercase().startsWith("en")) "en" else "ru"
         var text = Normalizer.normalize(trimmed, Normalizer.Form.NFC)
@@ -87,15 +107,20 @@ internal object TeraTtsTextPrep {
         text = addPunctuationSpaces(text)
         text = NUMBER_NEEDS_SPACE.replace(text, " ")
         text = filterUnsupported(text, indexer).trim()
-        if (text.isEmpty()) return null
+        if (text.isEmpty()) return ""
 
         if (langTag == "ru" && accentizer != null) {
-            text = accentizer.processAll(text)
+            text = accentizer.annotate(input.copy(text = text))
             text = filterUnsupported(text, indexer).trim()
-            if (text.isEmpty()) return null
+            if (text.isEmpty()) return ""
         }
 
-        text = MULTIPLE_SPACES.replace(text, " ")
+        return MULTIPLE_SPACES.replace(text, " ")
+    }
+
+    fun encode(text: String, language: String, indexer: TeraUnicodeIndexer): PreparedTeraText? {
+        if (text.isEmpty()) return null
+        val langTag = if (language.lowercase().startsWith("en")) "en" else "ru"
         val tagged = "<$langTag>$text</$langTag>"
         val modelText = Normalizer.normalize(tagged, Normalizer.Form.NFKD)
         val durationText = modelText.replace("+", "")
@@ -121,4 +146,25 @@ internal object TeraTtsTextPrep {
         }
         return sb.toString()
     }
+}
+
+/** Expanding dates and amounts can exceed the original source segment limit. */
+internal fun teraClauses(text: String, finalPauseMs: Int): List<SpeechClause> {
+    val result = mutableListOf<SpeechClause>()
+    var start = 0
+    while (text.length - start > 240) {
+        var limit = start
+        var spokenChars = 0
+        while (limit < text.length && spokenChars < 240) {
+            if (text[limit++] != '+') spokenChars++
+        }
+        if (limit == text.length) break
+        val space = text.lastIndexOf(' ', limit)
+        val end = if (space > start) space else text.indexOf(' ', limit)
+        if (end < 0) break
+        result += SpeechClause(text.substring(start, end), 100)
+        start = end + 1
+    }
+    result += SpeechClause(text.substring(start), finalPauseMs)
+    return result
 }

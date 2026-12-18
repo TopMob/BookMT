@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import com.TopMob.bookmt.domain.model.TextSegment
 import com.TopMob.bookmt.domain.model.VoiceProfile
 import java.io.File
 import java.nio.ByteBuffer
@@ -27,7 +28,7 @@ internal class TeraTtsSession(
     modelDir: File,
     private val env: OrtEnvironment,
     private val indexer: TeraUnicodeIndexer,
-    private val accentizer: RuAccent,
+    private val accentizer: RussianPronunciation,
     numThreads: Int,
 ) : TtsSynthesisSession {
 
@@ -63,14 +64,35 @@ internal class TeraTtsSession(
         }
     }
 
+    override val pronunciationRevision: Long get() = accentizer.revision
+
+    override fun prepareClauses(
+        segment: TextSegment,
+        normalized: SpeechTextNormalizer.NormalizedSpeech,
+        bookId: Long?,
+    ) = TeraTtsTextPrep.prepareClauses(segment, normalized, bookId, indexer, accentizer)
+
+    override fun synthesizePrepared(
+        clause: SpeechClause,
+        voice: VoiceProfile,
+        language: String,
+        isCancelled: () -> Boolean,
+    ): SynthesizedAudio = generate(voice, isCancelled) { TeraTtsTextPrep.encode(clause.text, language, indexer) }
+
     override fun synthesize(
         text: String,
         voice: VoiceProfile,
         language: String,
         isCancelled: () -> Boolean,
+    ): SynthesizedAudio = generate(voice, isCancelled) { TeraTtsTextPrep.prepare(text, language, indexer, accentizer) }
+
+    private fun generate(
+        voice: VoiceProfile,
+        isCancelled: () -> Boolean,
+        prepare: () -> PreparedTeraText?,
     ): SynthesizedAudio {
         if (released || isCancelled()) return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
-        val prepared = TeraTtsTextPrep.prepare(text, language, indexer, accentizer)
+        val prepared = prepare()
             ?: return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
 
         val styleName = voice.modelAssetPath.ifBlank { "ru_f1" }

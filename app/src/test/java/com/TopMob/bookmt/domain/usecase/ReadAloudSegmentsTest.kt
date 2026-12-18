@@ -8,6 +8,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadAloudSegmentsTest {
+    @Test fun neighboringWordsSurviveLongSentenceSplitsAndSeekingWithoutChangingSpokenRanges() = runTest {
+        val text = "слово ".repeat(38) + "дверной замок сломался. Следующая фраза."
+        val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+        val engine = CaptureEngine()
+        val reader = ReadAloudUseCase(engine)
+        reader.start(content, 0)
+        val (left, right, last) = engine.segments
+        assertEquals("замок сломался", left.contextAfter)
+        assertTrue(right.contextBefore.endsWith("дверной"))
+        assertTrue(right.contextBefore.length <= 96)
+        assertEquals("", right.contextAfter)
+        assertEquals("", last.contextBefore)
+        assertEquals(text.indexOf("замок"), right.startOffset)
+        engine.segments.forEach { assertEquals(it.text, text.substring(it.startOffset, it.endOffset)) }
+        engine.segments.clear()
+        reader.start(content, right.startOffset)
+        assertEquals(right, engine.segments.first())
+    }
+
     @Test fun laterChaptersAndStorageBlocksKeepAbsoluteSourceRanges() = runTest {
         val first = "Первое предложение.\n"
         val second = "Второе\u00AD предложение!\nТретий абзац."

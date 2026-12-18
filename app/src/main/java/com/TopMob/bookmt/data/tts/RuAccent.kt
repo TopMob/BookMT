@@ -26,28 +26,38 @@ internal class RuAccent(
     private val yoWords: BinaryStringMap,
     private val charAccentModel: CharAccentPredictor? = null,
     private val closeables: List<Closeable> = emptyList(),
-) : Closeable {
+    private val overrides: PronunciationOverrides? = null,
+) : RussianPronunciation {
+    override val revision: Long get() = overrides?.revision ?: 0L
 
-    fun processAll(text: String): String {
-        val cleaned = ALLOWED_CHARS.replace(text, "")
+    fun processAll(text: String): String = annotate(PronunciationInput(text))
+
+    override fun annotate(input: PronunciationInput): String {
+        val cleaned = ALLOWED_CHARS.replace(input.text, "")
+        val prefix = if (input.before.isBlank()) "" else ALLOWED_CHARS.replace(input.before, "") + " "
+        val suffix = if (input.after.isBlank()) "" else " " + ALLOWED_CHARS.replace(input.after, "")
+        val window = prefix + cleaned + suffix
         return WORD_PATTERN.replace(cleaned) { match ->
             val word = match.value
-            if ('+' in word) word else contextualForm(cleaned, match) ?: processWord(word)
+            if ('+' in word) return@replace word
+            input.bookId?.let { overrides?.lookup(it, word) }
+                ?: overrides?.lookup(null, word)
+                ?: contextualForm(window, word, prefix.length + match.range.first)
+                ?: processWord(word)
         }
     }
 
-    // Conservative local hints for common collocations. Other uses retain dictionary behavior.
-    private fun contextualForm(text: String, match: MatchResult): String? {
-        val word = match.value
+    private fun contextualForm(text: String, word: String, start: Int): String? {
+        val end = start + word.length
         val key = word.lowercase()
         if (key !in CONTEXT_WORDS) return null
-        val left = text.substring(maxOf(0, match.range.first - 40), match.range.first)
+        val left = text.substring(maxOf(0, start - 40), start)
             .trimEnd().takeLastWhile { it.isLetter() || it == '+' }.replace("+", "").lowercase()
-        val right = text.substring(match.range.last + 1, minOf(text.length, match.range.last + 41))
+        val right = text.substring(end, minOf(text.length, end + 40))
             .trimStart().takeWhile { it.isLetter() || it == '+' }.replace("+", "").lowercase()
         val form = when (key) {
             "замок" -> if (left in setOf("дверной", "навесной", "кодовый", "врезной", "амбарный", "почтовый")) "зам+ок" else null
-            "плачу" -> if (right == "за" && PAYMENT.containsMatchIn(text.substring(match.range.last + 1))) "плач+у" else null
+            "плачу" -> if (right == "за" && PAYMENT.containsMatchIn(text.substring(end))) "плач+у" else null
             "мука" -> if (left in setOf("пшеничная", "ржаная", "рисовая", "кукурузная", "овсяная")) "мук+а" else null
             "дома" -> if (left in setOf("я", "остался", "осталась", "сидел", "сидела", "буду") ||
                 (left == "уже" && right.isEmpty())) "д+ома" else null
