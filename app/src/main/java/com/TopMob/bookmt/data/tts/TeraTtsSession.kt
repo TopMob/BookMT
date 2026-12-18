@@ -70,7 +70,8 @@ internal class TeraTtsSession(
         segment: TextSegment,
         normalized: SpeechTextNormalizer.NormalizedSpeech,
         bookId: Long?,
-    ) = TeraTtsTextPrep.prepareClauses(segment, normalized, bookId, indexer, accentizer)
+        isCancelled: () -> Boolean,
+    ) = TeraTtsTextPrep.prepareClauses(segment, normalized, bookId, indexer, accentizer, isCancelled)
 
     override fun synthesizePrepared(
         clause: SpeechClause,
@@ -84,7 +85,9 @@ internal class TeraTtsSession(
         voice: VoiceProfile,
         language: String,
         isCancelled: () -> Boolean,
-    ): SynthesizedAudio = generate(voice, isCancelled) { TeraTtsTextPrep.prepare(text, language, indexer, accentizer) }
+    ): SynthesizedAudio = generate(voice, isCancelled) {
+        TeraTtsTextPrep.prepare(text, language, indexer, accentizer, isCancelled)
+    }
 
     private fun generate(
         voice: VoiceProfile,

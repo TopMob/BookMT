@@ -55,7 +55,7 @@ internal class TeraUnicodeIndexer(private val table: IntArray) {
 
 /**
  * Adaptation of `teratts.py` text preparation:
- * NFC -> spacing fixes -> strip unsupported chars -> RUAccent (for Russian) -> `<ru>`/`<en>` tag -> NFKD.
+ * NFC -> spacing fixes -> strip unsupported chars -> Russian pronunciation -> language tag -> NFKD.
  */
 internal object TeraTtsTextPrep {
     private val MULTIPLE_SPACES = Regex(" {2,}")
@@ -71,7 +71,11 @@ internal object TeraTtsTextPrep {
         language: String,
         indexer: TeraUnicodeIndexer,
         accentizer: RussianPronunciation? = null,
-    ): PreparedTeraText? = encode(pronounce(PronunciationInput(rawText), language, indexer, accentizer), language, indexer)
+        isCancelled: () -> Boolean = { false },
+    ): PreparedTeraText? {
+        val input = PronunciationInput(rawText, isCancelled = isCancelled)
+        return encode(pronounce(input, language, indexer, accentizer), language, indexer)
+    }
 
     fun prepareClauses(
         segment: TextSegment,
@@ -79,8 +83,9 @@ internal object TeraTtsTextPrep {
         bookId: Long?,
         indexer: TeraUnicodeIndexer,
         accentizer: RussianPronunciation,
+        isCancelled: () -> Boolean = { false },
     ): List<SpeechClause> {
-        val input = PronunciationInput(normalized.text, segment.contextBefore, segment.contextAfter, bookId)
+        val input = PronunciationInput(normalized.text, segment.contextBefore, segment.contextAfter, bookId, isCancelled)
         val text = pronounce(input, normalized.language, indexer, accentizer)
         return if (text.isEmpty()) emptyList() else teraClauses(text, segment.pauseAfterMs)
     }

@@ -12,6 +12,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.LongBuffer
 import java.nio.channels.FileChannel
+import java.util.concurrent.CancellationException
+import java.util.logging.Logger
 import kotlin.math.exp
 
 /**
@@ -27,6 +29,7 @@ internal class RuAccent(
     private val charAccentModel: CharAccentPredictor? = null,
     private val closeables: List<Closeable> = emptyList(),
     private val overrides: PronunciationOverrides? = null,
+    private var silero: SileroPredictor? = null,
 ) : RussianPronunciation {
     override val revision: Long get() = overrides?.revision ?: 0L
 
@@ -37,13 +40,38 @@ internal class RuAccent(
         val prefix = if (input.before.isBlank()) "" else ALLOWED_CHARS.replace(input.before, "") + " "
         val suffix = if (input.after.isBlank()) "" else " " + ALLOWED_CHARS.replace(input.after, "")
         val window = prefix + cleaned + suffix
+        val selected = mutableMapOf<Int, String>()
+        val pending = mutableMapOf<Int, String>()
+        for (match in WORD_PATTERN.findAll(cleaned)) {
+            val word = match.value
+            if ('+' in word) continue
+            val start = prefix.length + match.range.first
+            val override = input.bookId?.let { overrides?.lookup(it, word) } ?: overrides?.lookup(null, word)
+            if (override != null) selected[start] = override
+            else if (silero != null && word.length <= MAX_WORD_LENGTH && word.all(::isCyrillic)) {
+                pending[start] = word
+            }
+        }
+        if (pending.isNotEmpty()) selected.putAll(predict(window, pending, input.isCancelled))
         return WORD_PATTERN.replace(cleaned) { match ->
             val word = match.value
             if ('+' in word) return@replace word
-            input.bookId?.let { overrides?.lookup(it, word) }
-                ?: overrides?.lookup(null, word)
-                ?: contextualForm(window, word, prefix.length + match.range.first)
-                ?: processWord(word)
+            val start = prefix.length + match.range.first
+            selected[start] ?: contextualForm(window, word, start) ?: processWord(word)
+        }
+    }
+
+    private fun predict(window: String, pending: Map<Int, String>, isCancelled: () -> Boolean): Map<Int, String> {
+        val predictor = silero ?: return emptyMap()
+        return try {
+            predictor.predict(window, pending, isCancelled)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            silero = null
+            runCatching { predictor.close() }
+            Logger.getLogger("BookMT").warning("Using RUAccent after Silero failure: ${failure.javaClass.simpleName}")
+            emptyMap()
         }
     }
 
@@ -109,6 +137,8 @@ internal class RuAccent(
     }
 
     override fun close() {
+        runCatching { silero?.close() }
+        silero = null
         runCatching { charAccentModel?.close() }
         closeables.forEach { runCatching { it.close() } }
     }
@@ -151,6 +181,7 @@ internal class RuAccent(
                     yoWords = BinaryStringMap(yoBuf),
                     charAccentModel = charModel,
                     closeables = closeables,
+                    silero = SileroStress(context, "$assetRoot/silero", env),
                 )
             } catch (e: Throwable) {
                 closeables.forEach { runCatching { it.close() } }

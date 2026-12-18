@@ -126,9 +126,10 @@ class SpeechRendererTest {
             segment: TextSegment,
             normalized: SpeechTextNormalizer.NormalizedSpeech,
             bookId: Long?,
+            isCancelled: () -> Boolean,
         ): List<SpeechClause> {
-            clauses = if (accentizer == null) super.prepareClauses(segment, normalized, bookId)
-            else TeraTtsTextPrep.prepareClauses(segment, normalized, bookId, indexer, accentizer)
+            clauses = if (accentizer == null) super.prepareClauses(segment, normalized, bookId, isCancelled)
+            else TeraTtsTextPrep.prepareClauses(segment, normalized, bookId, indexer, accentizer, isCancelled)
             return clauses
         }
 

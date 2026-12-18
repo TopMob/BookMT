@@ -7,6 +7,7 @@ internal data class PronunciationInput(
     val before: String = "",
     val after: String = "",
     val bookId: Long? = null,
+    val isCancelled: () -> Boolean = { false },
 )
 
 internal fun interface RussianPronunciation : Closeable {

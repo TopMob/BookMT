@@ -6,6 +6,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.TopMob.bookmt.data.tts.DefaultVoices
 import com.TopMob.bookmt.data.tts.OnnxTtsEngine
+import com.TopMob.bookmt.data.tts.SpeechTextNormalizer
 import com.TopMob.bookmt.domain.model.SpeakerRole
 import com.TopMob.bookmt.domain.model.TextSegment
 import com.TopMob.bookmt.domain.tts.TtsEngine
@@ -33,6 +34,20 @@ class OfflineTtsTest {
         for (name in listOf("ai.onnxruntime.TelemetryInitializer", "ai.onnxruntime.telemetry.HttpClient")) {
             assertThrows(ClassNotFoundException::class.java) { Class.forName(name, false, context.classLoader) }
         }
+    }
+
+    @Test fun bundledStressUsesContextAndRespectsAuthorMarks() {
+        val session = OnnxTtsEngine.createBundledSession(context)
+        try {
+            fun pronounce(text: String, before: String = ""): String {
+                val segment = TextSegment(text, SpeakerRole.NARRATOR, 0, contextBefore = before)
+                return session.prepareClauses(segment, SpeechTextNormalizer.normalize(text), null).single().text
+            }
+            assertEquals("зам+ок.", pronounce("замок.", "Мы повесили на дверь новый"))
+            assertEquals("з+амок.", pronounce("з+амок.", "Мы повесили на дверь новый"))
+            assertTrue(pronounce("Пекарь просеял муку через сито.").contains("мук+у"))
+            assertTrue(pronounce("Он не мог больше выносить эту муку.").contains("м+уку"))
+        } finally { session.release() }
     }
 
     @Test fun allBundledRussianVoicesProduceAudio() {

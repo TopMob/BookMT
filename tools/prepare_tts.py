@@ -1,4 +1,4 @@
-"""Prepare bundled offline voices (TeraTTSv2 + RUAccent). Development tool; never runs in the Android app.
+"""Prepare bundled offline voices (TeraTTSv2 + Silero Stress + RUAccent). Development tool; never runs in the Android app.
 
 Usage: python tools/prepare_tts.py [--offline]
 Downloads are pinned by SHA-256. Keep .tts-cache to build without a network.
@@ -148,6 +148,10 @@ def write_string_map_bin(src_gz: Path, dst_bin: Path) -> None:
     with gzip.open(src_gz, "rt", encoding="utf-8") as f:
         data = json.load(f)
 
+    write_string_table(data, dst_bin)
+
+
+def write_string_table(data: dict[str, str], dst_bin: Path) -> None:
     records = []
     for key, val in data.items():
         kb = key.encode("utf-8")
@@ -185,7 +189,27 @@ def copy_if_changed(src: Path, dst: Path) -> None:
     shutil.copy2(src, dst)
 
 
-def stage_teratts_assets() -> None:
+def stage_silero(wheel: Path, dest: Path) -> None:
+    converter = Path(__file__).with_name("convert_silero.py")
+    revision = digest(wheel) + ":" + digest(converter)
+    marker = dest / ".version"
+    names = ("context.onnx", "word.onnx", "tokens.bin", "ngrams.bin", "forms.bin",
+             "exceptions.bin", "phrases.bin")
+    if marker.is_file() and marker.read_text() == revision and all(
+        (dest / name).is_file() and (dest / name).stat().st_size for name in names
+    ):
+        return
+    try:
+        from convert_silero import convert
+    except ImportError as error:
+        raise SystemExit("Install torch==2.10.0 and onnx for Silero export. See README.md.") from error
+    dest.mkdir(parents=True, exist_ok=True)
+    marker.unlink(missing_ok=True)
+    convert(wheel, dest, write_string_table)
+    marker.write_text(revision, encoding="ascii")
+
+
+def stage_teratts_assets(wheel: Path) -> None:
     dest = CACHE / "assets" / "tts" / "teratts"
     dest.mkdir(parents=True, exist_ok=True)
     marker = dest / ".ready"
@@ -245,6 +269,7 @@ def stage_teratts_assets() -> None:
         if legacy.exists():
             shutil.rmtree(legacy)
 
+    stage_silero(wheel, dest / "silero")
     (dest / "revision.txt").write_text(TERATTS["commit"], encoding="ascii")
     marker.write_text(TERATTS["commit"], encoding="ascii")
     print(f"Offline TeraTTSv2 assets ready: {dest}", flush=True)
@@ -278,7 +303,10 @@ def main():
         for future in as_completed(futures):
             future.result()
 
-    stage_teratts_assets()
+    silero = next(e for e in FILES if e["file"].startswith("silero_stress-"))
+    wheel = CACHE / silero["file"]
+    fetch(wheel, silero["url"], silero["bytes"], silero["sha256"], args.offline)
+    stage_teratts_assets(wheel)
 
 
 if __name__ == "__main__":

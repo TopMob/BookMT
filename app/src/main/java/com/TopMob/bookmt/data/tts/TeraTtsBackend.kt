@@ -9,7 +9,7 @@ import java.io.File
 
 /**
  * Bundled offline TeraTTSv2 backend running directly on ONNX Runtime (`onnxruntime-android`)
- * with bundled RUAccent dictionaries + neural character fallback.
+ * with bundled Silero Stress and RUAccent fallback.
  *
  * Output: 44,100 Hz mono float32 PCM. Sessions are shared across all voices because speaker
  * identity is controlled solely by lightweight style tensors (`style_ttl`, `style_dp`).

@@ -45,7 +45,7 @@ com.TopMob.bookmt
 - **Extensible parsing:** add a format by implementing `BookParser` and binding it `@IntoSet` in
   `ParserModule`; `BookParserFactory` dispatches automatically. FB2 supports `.fb2` and `.fb2.zip`
   archives as well as series metadata (`series`, `seriesNumber`). PDF uses a separate PdfRenderer screen.
-- **Offline neural TTS:** bundled TeraTTSv2 + RUAccent (4 Russian voices: `ru_f1`, `ru_f2`, `ru_m1`,
+- **Offline neural TTS:** bundled TeraTTSv2 with Silero Stress 1.5 and RUAccent fallback (4 Russian voices: `ru_f1`, `ru_f2`, `ru_m1`,
   `ru_m5`) running on ONNX Runtime, plus `TtsModelRegistry` supporting locally imported
   `sherpa-onnx` archives (Piper/VITS, Kokoro, Supertonic). `ReadAloudUseCase` lazily feeds bounded
   passages with absolute offsets and speaker roles for multi-voice dialogue playback, with warm

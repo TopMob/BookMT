@@ -50,7 +50,7 @@ internal class SpeechRenderer(
         val normalized = SpeechTextNormalizer.normalize(segment.text)
         if (normalized.text.none(Char::isLetterOrDigit)) return null
         val revision = session.pronunciationRevision
-        val clauses = session.prepareClauses(segment, normalized, bookId)
+        val clauses = session.prepareClauses(segment, normalized, bookId, isCancelled)
         if (isCancelled()) throw CancellationException("Read aloud stopped")
         if (clauses.isEmpty()) return null
         val speed = SpeechAudio.splitSpeed(voice.speed)

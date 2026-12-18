@@ -45,6 +45,7 @@ interface TtsSynthesisSession {
         segment: TextSegment,
         normalized: SpeechTextNormalizer.NormalizedSpeech,
         bookId: Long?,
+        isCancelled: () -> Boolean = { false },
     ): List<SpeechClause> = splitIntoSpeechClauses(normalized.text, segment.pauseAfterMs)
 
     fun synthesizePrepared(

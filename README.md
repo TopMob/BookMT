@@ -8,18 +8,20 @@
 - пагинация, непрерывная прокрутка и русские переносы слов;
 - метаданные серий, поиск по книге и закладки;
 - темы Day, Sepia, Night и AMOLED;
-- встроенный офлайн-TTS TeraTTSv2 + RUAccent (4 русских голоса, озвучка диалогов, таймер сна) и импорт локальных моделей через sherpa-onnx;
+- встроенный офлайн-TTS TeraTTSv2 + Silero Stress 1.5 (4 русских голоса, озвучка диалогов, таймер сна) и импорт локальных моделей через sherpa-onnx;
 - импорт книг и резервное копирование без обязательного сетевого доступа.
 
 Приложение ориентировано на локальную обработку данных: библиотека, настройки и синтез речи работают на устройстве.
 
 ## Сборка
 
-Требуются Android SDK и JDK, совместимые с Gradle-проектом.
+Требуются Android SDK и JDK, совместимые с Gradle-проектом. Для подготовки моделей рекомендуется Python 3.13 в отдельном окружении. PyTorch нужен только при конвертации Silero.
 
 ```bash
 git clone https://github.com/TopMob/BookMT.git
 cd BookMT
+python -m pip install numpy onnx
+python -m pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cpu
 python tools/prepare_tts.py
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
