@@ -27,7 +27,7 @@ python tools/prepare_tts.py
 ./gradlew assembleDebug
 ```
 
-Для Windows используйте `gradlew.bat`. При полном кэше выполните `python tools/prepare_tts.py --offline` для обновления структуры ресурсов. Если в старом кэше нет исходных стилей для [этапа B4](docs/specs/OFFLINE_TTS.md), один раз запустите команду без `--offline`.
+Для Windows используйте `gradlew.bat`. При полном кэше выполните `python tools/prepare_tts.py --offline` для обновления структуры ресурсов. Если в старом кэше нет исходных стилей для [этапов B4 и C](docs/specs/OFFLINE_TTS.md), включая Supertonic F3, один раз запустите команду без `--offline`.
 
 ## Архитектура
 

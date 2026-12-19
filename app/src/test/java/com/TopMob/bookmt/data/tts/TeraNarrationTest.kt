@@ -20,6 +20,20 @@ class TeraNarrationTest {
         left: TextSegment = first, right: TextSegment = second, narrator: VoiceProfile = voice,
     ) = renderer.narrate(listOf(left, right).asFlow(), VoiceAssignment(narrator), 7L) {}.toList()
 
+    @Test fun elenaKeepsNaturalPausesAndAllThreePositions() = runTest {
+        val left = first.copy(text = "Снег перестал…", continuesProse = true)
+        val middle = second.copy(text = "Кто там?", continuesProse = true, pauseAfterMs = 220)
+        val end = second.copy(startOffset = middle.endOffset + 1)
+        val input = listOf(left, middle, end)
+        val result = renderer.narrate(input.asFlow(), VoiceAssignment(voice), 7L) {}.toList()
+        assertEquals(input, result.map { it.segment })
+        assertEquals(listOf("Снег перестал… Кто там? Стало тихо."), session.spoken)
+        val text = session.spoken.single()
+        val raw = session.synthesize(text, voice, "ru") { false }
+        val expected = SpeechAudio.prepareClause(raw.samples, raw.sampleRate, 550, text, NarrationProfile.ELENA)
+        assertArrayEquals(expected, result.flatMap { it.audio.samples.asList() }.toFloatArray(), 0f)
+    }
+
     @Test fun oneUtteranceKeepsTwoPositionsSharedGainPausesAndSpeedCache() = runTest {
         val normal = read()
         assertEquals(listOf("Снег перестал. Стало тихо."), session.spoken)
@@ -117,7 +131,7 @@ class TeraNarrationTest {
             assertEquals(prose / 1.25f * scale, profile.synthesisScale(long, 1.25f), 0f)
         }
         checkVoice(DefaultVoices.female, "f115", .98397f, 1f)
-        checkVoice(DefaultVoices.femaleDialogue, "f220", .92210f, 1.03f, 1.035f)
+        checkVoice(DefaultVoices.femaleDialogue, "f2ext3", .92210f, 1.03f, 1.035f)
         checkVoice(DefaultVoices.male, null, 1f, 1.05f)
         checkVoice(DefaultVoices.maleDialogue, "m512", 1.09345f, .98f)
     }

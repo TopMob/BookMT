@@ -13,6 +13,10 @@ Source: https://huggingface.co/TeraSpace/TeraTTSv2
   BookMT blends TeraTTSv2 styles for Russian narration with ru_f1, ru_f2
   and ru_m5 using the bundled Russian voices and source styles eng_f3,
   eng_f4_whisper, eng_f5 and eng_m4. The ONNX models are unchanged.
+- Supertonic 3 F3 voice style, Copyright (c) 2026 Supertone Inc.
+  Source: https://huggingface.co/Supertone/supertonic-3
+  BookMT blends and normalizes F3 with the Russian ru_f2 narration style.
+  Open RAIL-M license and use restrictions: see TeraTTSv2-OPENRAIL.txt.
 - Silero Stress 1.5 by Silero Team, Russian stress and homograph models
   converted to ONNX with their dictionaries: MIT License. See Silero-Stress.txt.
   Source: https://github.com/snakers4/silero-stress

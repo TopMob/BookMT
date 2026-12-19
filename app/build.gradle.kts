@@ -185,7 +185,7 @@ val verifyBundledTts by tasks.registering {
             "ruaccent/nn/nn_accent/model.onnx",
             "ruaccent/nn/nn_accent/vocab.txt",
         )
-        val narrationStyles = listOf("ru_f1/f115", "ru_f2/f220", "ru_m5/m512")
+        val narrationStyles = listOf("ru_f1/f115", "ru_f2/f2ext3", "ru_m5/m512")
         check(
             requiredFiles.all { model.resolve(it).isFile && model.resolve(it).length() > 0 } &&
                 narrationStyles.all { name ->

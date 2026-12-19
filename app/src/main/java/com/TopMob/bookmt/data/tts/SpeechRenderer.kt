@@ -57,31 +57,108 @@ internal class SpeechRenderer(
         bookId: Long?,
         awaitReady: suspend () -> Unit,
     ): Flow<RenderedSpeech> = flow {
-        var pending: TextSegment? = null
-        suspend fun single(segment: TextSegment) {
-            awaitReady()
-            render(segment, voices.voiceFor(segment.role), bookId)?.let { emit(it) }
+        val pending = ArrayList<TextSegment>(3)
+        suspend fun flush(drain: Boolean = true) {
+            while (pending.isNotEmpty()) {
+                awaitReady()
+                val first = pending.first()
+                val voice = voices.voiceFor(first.role)
+                val profile = tera?.let { NarrationProfile.forVoice(voice) }
+                val group = when {
+                    pending.size < 2 || profile == null -> null
+                    profile == NarrationProfile.ELENA && first.continuesProse ->
+                        renderProse(pending, voice, bookId)
+                    profile.canJoin(first, pending[1]) ->
+                        renderPair(first, pending[1], voice, profile, bookId)?.toList()
+                    else -> null
+                }
+                if (group == null) {
+                    render(first, voice, bookId)?.let { emit(it) }
+                    pending.removeAt(0)
+                } else {
+                    group.forEach { emit(it) }
+                    pending.subList(0, group.size).clear()
+                }
+                if (!drain) break
+            }
         }
         segments.collect { segment ->
-            val voice = voices.voiceFor(segment.role)
-            val profile = if (tera != null) NarrationProfile.forVoice(voice) else null
-            val first = pending
-            pending = null
-            if (first != null) {
-                if (profile != null && profile.canJoin(first, segment)) {
-                    awaitReady()
-                    val pair = renderPair(first, segment, voice, profile, bookId)
-                    if (pair != null) {
-                        emit(pair.first)
-                        emit(pair.second)
-                        return@collect
-                    }
-                }
-                single(first)
+            val profile = tera?.let { NarrationProfile.forVoice(voices.voiceFor(segment.role)) }
+            val previous = pending.lastOrNull()
+            if (previous != null && !previous.canContinueWith(segment, profile)) {
+                flush()
             }
-            if (profile != null && profile.canStart(segment)) pending = segment else single(segment)
+            pending.add(segment)
+            val prose = profile == NarrationProfile.ELENA && segment.continuesProse
+            if (pending.size == 3 || !prose && (pending.size == 2 || profile?.canStart(segment) != true)) {
+                flush(drain = !prose && profile?.canStart(segment) != true)
+            }
         }
-        pending?.let { single(it) }
+        flush()
+    }
+
+    private fun TextSegment.canContinueWith(next: TextSegment, profile: NarrationProfile?): Boolean =
+        if (profile == NarrationProfile.ELENA && continuesProse) {
+            role == next.role && speakerName == next.speakerName && next.startOffset - endOffset in 1..8
+        } else profile?.canJoin(this, next) == true
+
+    private suspend fun renderProse(
+        segments: List<TextSegment>, voice: VoiceProfile, bookId: Long?,
+    ): List<RenderedSpeech>? = mutex.withLock {
+        val narrator = tera ?: return@withLock null
+        val job = currentCoroutineContext().job
+        val cancelled = { isStopped() || !job.isActive }
+        val revision = session.pronunciationRevision
+        val speed = SpeechAudio.splitSpeed(voice.speed)
+        val synthVoice = voice.copy(speed = speed.synthesisSpeed)
+        val clauses = mutableListOf<SpeechClause>()
+        var text = ""
+        for (segment in segments) {
+            if (cancelled()) throw CancellationException("Read aloud stopped")
+            val normalized = SpeechTextNormalizer.normalize(segment.text)
+            if (normalized.language != "ru" || normalized.text.any { it in 'a'..'z' || it in 'A'..'Z' }) break
+            val clause = session.prepareClauses(segment, normalized, bookId, cancelled).singleOrNull() ?: break
+            if (clauses.isNotEmpty()) {
+                if (text.length + clause.text.length >= 174) break
+                val duration = narrator.predictedSeconds("$text ${clause.text}", synthVoice)
+                if (duration <= 0f || duration >= 12f || !duration.isFinite()) break
+                text += " "
+            }
+            text += clause.text
+            clauses.add(clause)
+        }
+        if (clauses.size < 2) return@withLock null
+        val durations = clauses.map {
+            if (cancelled()) throw CancellationException("Read aloud stopped")
+            narrator.predictedSeconds(it.text, synthVoice)
+        }
+        if (durations.any { it <= 0f || !it.isFinite() }) return@withLock null
+        if (cancelled()) throw CancellationException("Read aloud stopped")
+        val audio = synthesize(listOf(SpeechClause(text, clauses.last().pauseAfterMs)), synthVoice, "ru", cancelled)
+        val samples = audio.samples
+        val spoken = samples.size - (clauses.last().pauseAfterMs / synthVoice.speed).toInt() * audio.sampleRate / 1000
+        if (spoken < clauses.size * 3) return@withLock null
+        var start = 0
+        var elapsed = 0f
+        clauses.indices.map { index ->
+            elapsed += durations[index]
+            val end = if (index == clauses.lastIndex) samples.size else {
+                val expected = (spoken * (elapsed / durations.sum())).toInt()
+                val radius = minOf(audio.sampleRate / 2, (spoken * minOf(durations[index], durations[index + 1]) / durations.sum() * .4f).toInt())
+                val step = (audio.sampleRate / 100).coerceAtLeast(1)
+                val low = maxOf(start + 3, expected - radius)
+                val high = minOf(spoken - 3 * (clauses.lastIndex - index), expected + radius)
+                if (low > high) return@withLock null
+                (low..high step step).minBy { pos ->
+                    var energy = 0f
+                    for (i in maxOf(0, pos - step) until minOf(samples.size, pos + step)) energy += samples[i] * samples[i]
+                    energy + .00001f * kotlin.math.abs(pos - expected) / step
+                }
+            }
+            val part = audio.copy(samples = samples.copyOfRange(start, end))
+            start = end
+            RenderedSpeech(segments[index], voice, bookId, part.atTempo(speed.pcmSpeed, cancelled), speed.playbackSpeed, revision)
+        }
     }
 
     private suspend fun renderPair(

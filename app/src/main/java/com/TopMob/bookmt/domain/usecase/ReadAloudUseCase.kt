@@ -194,6 +194,8 @@ class ReadAloudUseCase {
                     pauseAfterMs = pause,
                     contextBefore = contextBefore(text, cursor),
                     contextAfter = if (sentence) "" else contextAfter(text, contentEnd),
+                    continuesProse = sentencePauseMs == 220 && sentence && !hasNewline &&
+                        !reachesEndOfRange && nextChar !in NEW_UTTERANCE_START,
                     linkToNext = when {
                         verseBreak && !sentence -> SpeechLink.VERSE
                         reachesEndOfRange || nextChar in NEW_UTTERANCE_START -> SpeechLink.NONE

@@ -239,17 +239,30 @@ def stage_voice_styles(src: Path, dest: Path) -> None:
         for stem in ("style_ttl", "style_dp"):
             write(dest / voice / f"{stem}.bin", read(voice, stem))
 
+    external = json.loads((CACHE / "supertonic-3-F3.json").read_text(encoding="utf-8"))
+    f3 = np.asarray(external["style_ttl"]["data"], dtype="<f4")
+    if f3.shape != (1, 50, 256) or not np.isfinite(f3).all():
+        raise SystemExit("Invalid Supertonic F3 style")
+
     def narration(voice: str, key: str, *, encoder: dict[str, float],
                   sampler: dict[str, float], duration: dict[str, float]) -> None:
         folder = dest / voice / key
-        write(folder / "style_ttl.bin", blend(voice, "style_ttl", encoder))
-        write(folder / "style_sampler.bin", blend(voice, "style_ttl", sampler))
+        for filename, weights, share in (("style_ttl.bin", encoder, .34), ("style_sampler.bin", sampler, .46)):
+            data = blend(voice, "style_ttl", weights)
+            if voice == "ru_f2":
+                data = data * (1 - share) + f3 * share
+                data /= np.linalg.norm(data, axis=-1, keepdims=True)
+                if not np.isfinite(data).all():
+                    raise SystemExit("Invalid Elena style")
+            write(folder / filename, data)
         write(folder / "style_dp.bin", blend(voice, "style_dp", duration))
 
     narration("ru_f1", "f115", encoder={"ru_f2": .53},
               sampler={"eng_f5": .23, "ru_f2": .29}, duration={"ru_f2": .32})
-    narration("ru_f2", "f220", encoder={"eng_f3": .5},
+    narration("ru_f2", "f2ext3", encoder={"eng_f3": .5},
               sampler={"eng_f3": .59, "eng_f4_whisper": -.13}, duration={"eng_f3": .35})
+    for name in ("style_ttl.bin", "style_sampler.bin", "style_dp.bin"):
+        (dest / "ru_f2" / "f220" / name).unlink(missing_ok=True)
     narration("ru_m5", "m512", encoder={"ru_m1": .28},
               sampler={"eng_m4": .3, "ru_m1": .13}, duration={"ru_m1": .4})
 
@@ -337,6 +350,8 @@ def main():
         for future in as_completed(futures):
             future.result()
 
+    style = next(e for e in FILES if e["file"] == "supertonic-3-F3.json")
+    fetch(CACHE / style["file"], style["url"], style["bytes"], style["sha256"], args.offline)
     silero = next(e for e in FILES if e["file"].startswith("silero_stress-"))
     wheel = CACHE / silero["file"]
     fetch(wheel, silero["url"], silero["bytes"], silero["sha256"], args.offline)

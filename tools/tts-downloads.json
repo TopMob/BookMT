@@ -1,5 +1,11 @@
 [
   {
+    "file": "supertonic-3-F3.json",
+    "url": "https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/voice_styles/F3.json",
+    "bytes": 290794,
+    "sha256": "12f6ef2573baa2defa1128069cb59f203e3ab67c92af77b42df8a0e3a2f7c6ab"
+  },
+  {
     "file": "sherpa-onnx-1.13.8.aar",
     "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.8/sherpa-onnx-1.13.8.aar",
     "bytes": 50129134,

@@ -17,7 +17,7 @@ internal enum class NarrationProfile(
     private val styleDuration: Float = 1f,
 ) {
     ALICE(110, 1f, "f115", .98397f),
-    ELENA(100, 1.03f, "f220", .92210f),
+    ELENA(100, 1.03f, "f2ext3", .92210f),
     DMITRY(120, 1.05f),
     MAXIM(110, 0.98f, "m512", 1.09345f);
 

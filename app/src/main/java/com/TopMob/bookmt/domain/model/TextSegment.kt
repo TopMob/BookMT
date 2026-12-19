@@ -21,6 +21,7 @@ data class TextSegment(
     val pauseAfterMs: Int = 0,
     val contextBefore: String = "",
     val contextAfter: String = "",
+    val continuesProse: Boolean = false,
     val linkToNext: SpeechLink = SpeechLink.NONE,
 ) {
     val endOffset: Int get() = sourceEndOffset ?: (startOffset + text.length)
