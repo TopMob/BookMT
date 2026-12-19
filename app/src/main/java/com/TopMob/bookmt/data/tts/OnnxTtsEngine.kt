@@ -122,10 +122,8 @@ class OnnxTtsEngine(
                 coroutineScope {
                     val tracker = launch { followPlayback() }
                     try {
-                        segments.mapNotNull { segment ->
-                            awaitUnpaused()
-                            activeRenderer.render(segment, voices.voiceFor(segment.role), bookId)
-                        }.buffer(2).flowOn(dispatchers.default).collect { queued ->
+                        val narration = activeRenderer.narrate(segments, voices, bookId, ::awaitUnpaused)
+                        narration.buffer(2).flowOn(dispatchers.default).collect { queued ->
                             awaitUnpaused()
                             val current = activeRenderer.current(queued) ?: return@collect
                             val audio = current.audio

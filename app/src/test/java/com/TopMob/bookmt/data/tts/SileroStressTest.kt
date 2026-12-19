@@ -97,6 +97,8 @@ class SileroStressTest {
         }
         val reader = accent(model)
         assertEquals("Вс+е вокруг уже спали.", reader.processAll("Все вокруг уже спали."))
+        assertEquals("Он ещё ждал, а вс+е уже ушли.", reader.processAll("Он ещё ждал, а все уже ушли."))
+        assertEquals("Они вс+ё ещё спали.", reader.processAll("Они все ещё спали."))
         assertEquals("Она вс+ё ещё спала.", reader.processAll("Она все ещё спала."))
         assertEquals("Я пл+ачу за закрытой дверью.", reader.processAll("Я плачу за закрытой дверью."))
         assertEquals("Я плач+у за билет.", reader.processAll("Я плачу за билет."))
@@ -106,6 +108,28 @@ class SileroStressTest {
             override fun lookup(bookId: Long?, word: String) = if (word == "Все") "Вс+ё" else null
         }
         assertEquals("Вс+ё ещё спали.", accent(model, rules).processAll("Все ещё спали."))
+    }
+
+    @Test fun timeAndRiverBankHintsPreserveExplicitStressAndOtherMeanings() {
+        val model = SileroPredictor { _, words, _ ->
+            words.mapValues { (_, word) -> when (word) {
+                "уже" -> "+уже"
+                "берегу" -> "берег+у"
+                else -> word
+            } }
+        }
+        val reader = accent(model)
+        assertEquals("Всё уж+е позади.", reader.processAll("Всё уже позади."))
+        assertEquals("Тропа всё +уже и +уже.", reader.processAll("Тропа всё уже и уже."))
+        assertEquals("Всё +уже позади.", reader.processAll("Всё +уже позади."))
+        assertEquals("На этом берегу.", reader.processAll("На этом берегу."))
+        assertEquals("На другом берег+у.", reader.processAll("На другом берегу."))
+        assertEquals("На этом берег+у.", reader.processAll("На этом берег+у."))
+        val rules = object : PronunciationOverrides {
+            override val revision = 1L
+            override fun lookup(bookId: Long?, word: String) = if (word == "берегу") "берег+у" else null
+        }
+        assertEquals("На этом берег+у.", accent(model, rules).processAll("На этом берегу."))
     }
 
     @Test fun drinkingWaterIsDistinctFromPluralWatersAndRespectsAuthorAndBookStress() {

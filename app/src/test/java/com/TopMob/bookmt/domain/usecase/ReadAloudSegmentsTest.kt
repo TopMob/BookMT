@@ -8,6 +8,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadAloudSegmentsTest {
+    @Test fun shortSentencesCanShareIntonationOnlyWithinTheSameParagraph() = runTest {
+        val text = "Снег перестал. Стемнело.\nЛуна взошла. — Видишь? Да... Потом."
+        val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+        val engine = CaptureEngine()
+        val reader = ReadAloudUseCase(engine)
+        reader.start(content, 0)
+        assertEquals(SpeechLink.SENTENCE, engine.segments.first().linkToNext)
+        assertTrue(engine.segments.drop(1).all { it.linkToNext == SpeechLink.NONE })
+        val next = text.indexOf("Стемнело")
+        assertEquals(next, reader.adjacentPhraseOffset(content, 0, 1))
+        engine.segments.clear()
+        reader.start(content, next)
+        assertEquals("Стемнело.", engine.segments.first().text)
+    }
+
     @Test fun verseWithEllipsisOrEmphaticEndingsRetainsRhythmAndStanzaBreaks() = runTest {
         for (ending in listOf("…", "...", "?!", "?..")) {
             val text = "За речкой гаснут фонари,\nНесёт туман издалека$ending\n" +
@@ -43,6 +58,8 @@ class ReadAloudSegmentsTest {
             val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
             reader.start(content, 0, 200, 600, multi)
             val lines = engine.segments
+            assertEquals(listOf(SpeechLink.VERSE, SpeechLink.NONE, SpeechLink.VERSE, SpeechLink.NONE),
+                lines.take(4).map { it.linkToNext })
             assertEquals(listOf(150, 200, 150, 600), lines.take(4).map { it.pauseAfterMs })
             assertEquals(text.indexOf("Над"), reader.adjacentPhraseOffset(content, 0, 1, multi))
             lines.forEach { assertEquals(it.text, text.substring(it.startOffset, it.endOffset)) }

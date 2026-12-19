@@ -2,8 +2,42 @@ package com.TopMob.bookmt.data.tts
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
 
 class SpeechAudioTest {
+    @Test fun breathIsReducedOnlyAfterVoicingInAliceWithoutChangingTheInputOrTiming() {
+        val rate = 44_100
+        val vowel = FloatArray(rate / 2) { .2f * sin(2 * PI * it * 250 / rate).toFloat() }
+        val random = Random(23)
+        val tail = FloatArray(rate / 10) { (random.nextFloat() - .5f) * .06f }
+        val raw = vowel + tail
+        val copy = raw.copyOf()
+        fun render(text: String, profile: NarrationProfile) =
+            SpeechAudio.prepareClause(raw, rate, 0, text, profile, 1f)
+        val clean = render("Река.", NarrationProfile.ALICE)
+        assertArrayEquals(copy, raw, 0f)
+        assertEquals(raw.size, clean.size)
+        val other = render("Река.", NarrationProfile.ELENA)
+        assertArrayEquals(other, render("Лес.", NarrationProfile.ALICE), 0f)
+        assertArrayEquals(other, render("Кот.", NarrationProfile.ALICE), 0f)
+        assertArrayEquals(other.copyOf(vowel.size), clean.copyOf(vowel.size), 0f)
+        val last = raw.size - rate / 50
+        assertEquals(other[last] * .14f, clean[last], .00001f)
+        assertArrayEquals(SpeechAudio.prepareClause(vowel, rate, 0, "Река."),
+            SpeechAudio.prepareClause(vowel, rate, 0, "Река.", NarrationProfile.ALICE), 0f)
+    }
+
+    @Test fun protectsStopsAndRemovesAnIsolatedBurstAfterASonorant() {
+        val audio = FloatArray(500) { .2f } + FloatArray(60) + FloatArray(30) { .15f } + FloatArray(70)
+        fun render(text: String, profile: NarrationProfile?) =
+            SpeechAudio.prepareClause(audio, 1000, 0, text, profile)
+        assertTrue(render("Спал.", NarrationProfile.ALICE).drop(500).all { it == 0f })
+        assertTrue(render("Спал.", null).drop(500).any { it > .01f })
+        assertTrue(render("Свет.", NarrationProfile.ALICE).drop(500).any { it > .01f })
+    }
+
     @Test fun removesBoundarySilenceAndAddsRequestedPauseWithoutClippingSpeech() {
         val samples = FloatArray(1000) + FloatArray(500) { .2f } + FloatArray(2000)
         val output = SpeechAudio.prepareClause(samples, 1000, 300, "Свет")

@@ -30,7 +30,7 @@ internal class TeraTtsSession(
     private val indexer: TeraUnicodeIndexer,
     private val accentizer: RussianPronunciation,
     numThreads: Int,
-) : TtsSynthesisSession {
+) : TeraNarrationSession {
 
     private val textEncoder: OrtSession
     private val durationPredictor: OrtSession
@@ -78,7 +78,34 @@ internal class TeraTtsSession(
         voice: VoiceProfile,
         language: String,
         isCancelled: () -> Boolean,
-    ): SynthesizedAudio = generate(voice, isCancelled) { TeraTtsTextPrep.encode(clause.text, language, indexer) }
+    ): SynthesizedAudio {
+        val profile = if (language == "ru") NarrationProfile.forVoice(voice) else null
+        val pace = profile?.durationScale(clause.text) ?: 1f
+        return generate(voice, isCancelled, pace) { TeraTtsTextPrep.encode(clause.text, language, indexer) }
+    }
+
+    override fun predictedSeconds(text: String, voice: VoiceProfile): Float {
+        val prepared = TeraTtsTextPrep.encode(text, "ru", indexer) ?: return 0f
+        return predictDuration(prepared.durationIds, voiceStyle(voice))
+    }
+
+    private fun voiceStyle(voice: VoiceProfile): VoiceStyle {
+        val name = voice.modelAssetPath.ifBlank { "ru_f1" }
+        return styles.getOrPut(name) { loadStyle(name) }
+    }
+
+    private fun predictDuration(ids: LongArray, style: VoiceStyle): Float {
+        val length = ids.size.toLong()
+        OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1L, length)).use { tokens ->
+            val ones = FloatBuffer.wrap(FloatArray(ids.size) { 1f })
+            OnnxTensor.createTensor(env, ones, longArrayOf(1L, 1L, length)).use { mask ->
+                OnnxTensor.createTensor(env, FloatBuffer.wrap(style.dp), longArrayOf(1L, 8L, 16L)).use { dp ->
+                    val inputs = mapOf("text_ids" to tokens, "style_dp" to dp, "text_mask" to mask)
+                    return durationPredictor.run(inputs).use { (it[0] as OnnxTensor).floatBuffer.get(0) }
+                }
+            }
+        }
+    }
 
     override fun synthesize(
         text: String,
@@ -92,34 +119,27 @@ internal class TeraTtsSession(
     private fun generate(
         voice: VoiceProfile,
         isCancelled: () -> Boolean,
+        pace: Float = 1f,
         prepare: () -> PreparedTeraText?,
     ): SynthesizedAudio {
         if (released || isCancelled()) return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
         val prepared = prepare()
             ?: return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
 
-        val styleName = voice.modelAssetPath.ifBlank { "ru_f1" }
-        val style = styles.getOrPut(styleName) { loadStyle(styleName) }
+        val style = voiceStyle(voice)
         val speed = voice.speed.coerceIn(0.5f, SpeechAudio.MAX_SYNTHESIS_SPEED)
-        val durationScale = 1f / speed
+        val durationScale = pace / speed
+        val rawDuration = predictDuration(prepared.durationIds, style)
 
         val tLen = prepared.modelIds.size.toLong()
-        val dLen = prepared.durationIds.size.toLong()
 
         val textIdsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(prepared.modelIds), longArrayOf(1L, tLen))
         val textMaskTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(prepared.modelIds.size) { 1f }), longArrayOf(1L, 1L, tLen))
-        val durIdsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(prepared.durationIds), longArrayOf(1L, dLen))
-        val durMaskTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(prepared.durationIds.size) { 1f }), longArrayOf(1L, 1L, dLen))
         val styleTtlTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(style.ttl), longArrayOf(1L, 50L, 256L))
-        val styleDpTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(style.dp), longArrayOf(1L, 8L, 16L))
         val guidanceTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(floatArrayOf(BundledTeraTtsBackend.GUIDANCE)), longArrayOf(1L))
 
         try {
             if (released || isCancelled()) return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
-            val rawDuration = durationPredictor.run(
-                mapOf("text_ids" to durIdsTensor, "style_dp" to styleDpTensor, "text_mask" to durMaskTensor)
-            ).use { res -> (res[0] as OnnxTensor).floatBuffer.get(0) }
-
             val durationSec = rawDuration * durationScale / BundledTeraTtsBackend.BASE_SPEED
             if (!durationSec.isFinite() || durationSec <= 0f) {
                 return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
@@ -162,7 +182,7 @@ internal class TeraTtsSession(
                 }
             }
         } finally {
-            listOf(textIdsTensor, textMaskTensor, durIdsTensor, durMaskTensor, styleTtlTensor, styleDpTensor, guidanceTensor)
+            listOf(textIdsTensor, textMaskTensor, styleTtlTensor, guidanceTensor)
                 .forEach { runCatching { it.close() } }
         }
     }

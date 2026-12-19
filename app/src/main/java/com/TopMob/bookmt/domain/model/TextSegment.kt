@@ -21,9 +21,12 @@ data class TextSegment(
     val pauseAfterMs: Int = 0,
     val contextBefore: String = "",
     val contextAfter: String = "",
+    val linkToNext: SpeechLink = SpeechLink.NONE,
 ) {
     val endOffset: Int get() = sourceEndOffset ?: (startOffset + text.length)
 }
+
+enum class SpeechLink { NONE, SENTENCE, VERSE }
 
 /**
  * The role a piece of text is read in. The TTS layer maps each role (and optionally a resolved

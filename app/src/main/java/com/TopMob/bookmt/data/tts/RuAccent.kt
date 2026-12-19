@@ -77,8 +77,11 @@ internal class RuAccent(
     }
 
     private fun unambiguousForm(text: String, word: String, start: Int): String? = when {
-        word.equals("все", true) && text.take(start).trimEnd().lastOrNull()?.isLetterOrDigit() != true &&
-            PLURAL_SUBJECT.containsMatchIn(text.substring(start + word.length)) -> applyAccentPositions(word, intArrayOf(2))
+        word.equals("берегу", true) && ON_THIS_BANK.containsMatchIn(text.take(start).replace("+", "")) -> word
+        word.equals("уже", true) && TIME_CONTEXT.containsMatchIn(text.substring(start + word.length)) ->
+            applyAccentPositions(word, intArrayOf(2))
+        word.equals("все", true) && PLURAL_SUBJECT.containsMatchIn(text.substring(start + word.length)) &&
+            SUBJECT_START.containsMatchIn(text.take(start).replace("+", "")) -> applyAccentPositions(word, intArrayOf(2))
         word.equals("плачу", true) && BEHIND.containsMatchIn(text.substring(start + word.length)) ->
             applyAccentPositions(word, intArrayOf(2))
         word.equals("воды", true) && WATER_REQUEST.containsMatchIn(text.substring(0, start).replace("+", "")) ->
@@ -162,6 +165,9 @@ internal class RuAccent(
             RegexOption.IGNORE_CASE)
         private val BEHIND = Regex("""^\s+за\s+(?:[а-яё]+(?:ой|ей|ым|им)\s+)?(?:дверью|стеной|ширмой|занавеской|углом|окном)(?!\p{L})""",
             RegexOption.IGNORE_CASE)
+        private val ON_THIS_BANK = Regex("""(?<!\p{L})на\s+этом\s+$""", RegexOption.IGNORE_CASE)
+        private val TIME_CONTEXT = Regex("""^\s+(?:позади|поздно|в\s+прошлом)(?!\p{L})""", RegexOption.IGNORE_CASE)
+        private val SUBJECT_START = Regex("""(?:^|[^\p{L}\d\s])\s*(?:(?:а|но|зато)\s+)?$""", RegexOption.IGNORE_CASE)
         private val WATER_REQUEST = Regex(
             """(?<![\p{L}-])(?:(?:дай|подай|налей|принеси|выпей)(?:те)?(?:-ка)?|хочу|хочешь|хотите|выпил[аи]?|попил[аи]?)""" +
                 """(?:\s+(?:мне|ему|ей|нам|им|себе))?\s+$""", RegexOption.IGNORE_CASE,
