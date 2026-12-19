@@ -185,8 +185,15 @@ val verifyBundledTts by tasks.registering {
             "ruaccent/nn/nn_accent/model.onnx",
             "ruaccent/nn/nn_accent/vocab.txt",
         )
+        val narrationStyles = listOf("ru_f1/f115", "ru_f2/f220", "ru_m5/m512")
         check(
             requiredFiles.all { model.resolve(it).isFile && model.resolve(it).length() > 0 } &&
+                narrationStyles.all { name ->
+                    val folder = model.resolve("styles/$name")
+                    folder.resolve("style_ttl.bin").length() == 50L * 256 * 4 &&
+                        folder.resolve("style_sampler.bin").length() == 50L * 256 * 4 &&
+                        folder.resolve("style_dp.bin").length() == 8L * 16 * 4
+                } &&
                 rootProject.file(".tts-cache/sherpa-onnx-1.13.8-slim.aar").isFile,
         ) {
             "Bundled TeraTTSv2 voices missing. Run: python tools/prepare_tts.py (development only)."

@@ -10,13 +10,21 @@ internal interface TeraNarrationSession : TtsSynthesisSession {
     fun predictedSeconds(text: String, voice: VoiceProfile): Float
 }
 
-internal enum class NarrationProfile(val maxChars: Int, private val proseDuration: Float) {
-    ALICE(110, 1f),
-    ELENA(100, 1.03f),
+internal enum class NarrationProfile(
+    val maxChars: Int,
+    private val proseDuration: Float,
+    val style: String? = null,
+    private val styleDuration: Float = 1f,
+) {
+    ALICE(110, 1f, "f115", .98397f),
+    ELENA(100, 1.03f, "f220", .92210f),
     DMITRY(120, 1.05f),
-    MAXIM(110, 0.98f);
+    MAXIM(110, 0.98f, "m512", 1.09345f);
+
+    fun synthesisScale(text: String, speed: Float): Float = durationScale(text) / speed * styleDuration
 
     fun durationScale(text: String): Float {
+        if (this == ELENA && text.endsWith("...")) return 1.035f
         if (text.count(Char::isLetter) < 32 || text.any { it in ",!?…:;" } || "..." in text) return 1f
         return proseDuration
     }

@@ -10,6 +10,9 @@ Source: https://huggingface.co/TeraSpace/TeraTTSv2
   Licensed under Open RAIL-M with Commercial Attribution v1.0.
   See TeraTTSv2-LICENSE.txt and TeraTTSv2-OPENRAIL.txt.
   Derived from Supertone Supertonic.
+  BookMT blends TeraTTSv2 styles for Russian narration with ru_f1, ru_f2
+  and ru_m5 using the bundled Russian voices and source styles eng_f3,
+  eng_f4_whisper, eng_f5 and eng_m4. The ONNX models are unchanged.
 - Silero Stress 1.5 by Silero Team, Russian stress and homograph models
   converted to ONNX with their dictionaries: MIT License. See Silero-Stress.txt.
   Source: https://github.com/snakers4/silero-stress

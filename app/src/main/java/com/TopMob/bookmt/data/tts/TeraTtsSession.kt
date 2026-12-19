@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import kotlin.random.Random
 
-private data class VoiceStyle(val ttl: FloatArray, val dp: FloatArray)
+private data class VoiceStyle(val ttl: FloatArray, val dp: FloatArray, val sampler: FloatArray?)
 
 internal class TeraTtsSession(
     private val context: Context,
@@ -78,20 +78,19 @@ internal class TeraTtsSession(
         voice: VoiceProfile,
         language: String,
         isCancelled: () -> Boolean,
-    ): SynthesizedAudio {
-        val profile = if (language == "ru") NarrationProfile.forVoice(voice) else null
-        val pace = profile?.durationScale(clause.text) ?: 1f
-        return generate(voice, isCancelled, pace) { TeraTtsTextPrep.encode(clause.text, language, indexer) }
+    ): SynthesizedAudio = generate(voice, isCancelled) {
+        TeraTtsTextPrep.encode(clause.text, language, indexer)
     }
 
     override fun predictedSeconds(text: String, voice: VoiceProfile): Float {
         val prepared = TeraTtsTextPrep.encode(text, "ru", indexer) ?: return 0f
-        return predictDuration(prepared.durationIds, voiceStyle(voice))
+        return predictDuration(prepared.durationIds, voiceStyle(voice, NarrationProfile.forVoice(voice)))
     }
 
-    private fun voiceStyle(voice: VoiceProfile): VoiceStyle {
+    private fun voiceStyle(voice: VoiceProfile, profile: NarrationProfile?): VoiceStyle {
         val name = voice.modelAssetPath.ifBlank { "ru_f1" }
-        return styles.getOrPut(name) { loadStyle(name) }
+        val folder = profile?.style?.let { "$name/$it" } ?: name
+        return styles.getOrPut(folder) { loadStyle(folder, profile?.style != null) }
     }
 
     private fun predictDuration(ids: LongArray, style: VoiceStyle): Float {
@@ -119,16 +118,17 @@ internal class TeraTtsSession(
     private fun generate(
         voice: VoiceProfile,
         isCancelled: () -> Boolean,
-        pace: Float = 1f,
         prepare: () -> PreparedTeraText?,
     ): SynthesizedAudio {
         if (released || isCancelled()) return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
         val prepared = prepare()
             ?: return SynthesizedAudio(FloatArray(0), BundledTeraTtsBackend.SAMPLE_RATE)
 
-        val style = voiceStyle(voice)
+        val text = prepared.russianText
+        val profile = if (text != null) NarrationProfile.forVoice(voice) else null
+        val style = voiceStyle(voice, profile)
         val speed = voice.speed.coerceIn(0.5f, SpeechAudio.MAX_SYNTHESIS_SPEED)
-        val durationScale = pace / speed
+        val durationScale = if (text != null && profile != null) profile.synthesisScale(text, speed) else 1f / speed
         val rawDuration = predictDuration(prepared.durationIds, style)
 
         val tLen = prepared.modelIds.size.toLong()
@@ -155,12 +155,16 @@ internal class TeraTtsSession(
                 val textEmb = encRes[0] as OnnxTensor
                 val initLatent = OnnxTensor.createTensor(env, FloatBuffer.wrap(gaussianNoise(144 * latentLen)), longArrayOf(1L, 144L, latentLen.toLong()))
                 val latentMask = OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(latentLen) { 1f }), longArrayOf(1L, 1L, latentLen.toLong()))
+                var samplerStyle: OnnxTensor? = null
                 try {
+                    samplerStyle = style.sampler?.let {
+                        OnnxTensor.createTensor(env, FloatBuffer.wrap(it), longArrayOf(1L, 50L, 256L))
+                    }
                     sampler.run(
                         mapOf(
                             "initial_latent" to initLatent,
                             "text_emb" to textEmb,
-                            "style_ttl" to styleTtlTensor,
+                            "style_ttl" to (samplerStyle ?: styleTtlTensor),
                             "latent_mask" to latentMask,
                             "text_mask" to textMaskTensor,
                             "guidance" to guidanceTensor,
@@ -177,6 +181,7 @@ internal class TeraTtsSession(
                         }
                     }
                 } finally {
+                    runCatching { samplerStyle?.close() }
                     runCatching { initLatent.close() }
                     runCatching { latentMask.close() }
                 }
@@ -187,7 +192,7 @@ internal class TeraTtsSession(
         }
     }
 
-    private fun loadStyle(name: String): VoiceStyle {
+    private fun loadStyle(name: String, separateSampler: Boolean): VoiceStyle {
         fun readFloats(relPath: String, expectedCount: Int): FloatArray {
             val bytes = context.assets.open("$assetDir/styles/$name/$relPath").use { it.readBytes() }
             require(bytes.size == expectedCount * 4) { "Unexpected style size for $name/$relPath: ${bytes.size}" }
@@ -197,6 +202,7 @@ internal class TeraTtsSession(
         return VoiceStyle(
             ttl = readFloats("style_ttl.bin", 50 * 256),
             dp = readFloats("style_dp.bin", 8 * 16),
+            sampler = if (separateSampler) readFloats("style_sampler.bin", 50 * 256) else null,
         )
     }
 

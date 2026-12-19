@@ -9,6 +9,7 @@ import java.text.Normalizer
 internal data class PreparedTeraText(
     val modelIds: LongArray,
     val durationIds: LongArray,
+    val russianText: String?,
 )
 
 /** 65,536-entry codepoint-to-token-id table loaded from `unicode_indexer.bin`. */
@@ -139,7 +140,7 @@ internal object TeraTtsTextPrep {
         val modelIds = indexer.encode(modelText)
         val durationIds = indexer.encode(durationText)
         if (modelIds.isEmpty() || durationIds.isEmpty()) return null
-        return PreparedTeraText(modelIds = modelIds, durationIds = durationIds)
+        return PreparedTeraText(modelIds, durationIds, text.takeIf { langTag == "ru" })
     }
 
     internal fun addPunctuationSpaces(text: String): String =

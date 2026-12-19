@@ -99,6 +99,29 @@ class TeraNarrationTest {
         }
     }
 
+    @Test fun selectedStylesKeepTheirDurationCalibrationAcrossPunctuationAndSpeed() {
+        val indexer = TeraUnicodeIndexer(IntArray(65_536) { it })
+        fun prepared(text: String) = TeraTtsTextPrep.prepare(text, "ru", indexer)!!.russianText!!
+        val end = prepared("Я столько лет ждала этой встречи…")
+        assertEquals(prepared("Я столько лет ждала этой встречи..."), end)
+        assertNull(TeraTtsTextPrep.prepare("Wait...", "en", indexer)!!.russianText)
+
+        fun checkVoice(voice: VoiceProfile, style: String?, scale: Float, prose: Float, ending: Float = 1f) {
+            val profile = NarrationProfile.forVoice(voice)!!
+            assertEquals(style, profile.style)
+            assertEquals(scale, profile.synthesisScale("Вечер.", 1f), 0f)
+            assertEquals(scale, profile.synthesisScale(prepared("Я… я подожду."), 1f), 0f)
+            assertEquals(scale, profile.synthesisScale(prepared("Правда?.."), 1f), 0f)
+            assertEquals(ending * scale, profile.synthesisScale(end, 1f), 0f)
+            val long = "Вдалеке за деревьями зажигались первые огни."
+            assertEquals(prose / 1.25f * scale, profile.synthesisScale(long, 1.25f), 0f)
+        }
+        checkVoice(DefaultVoices.female, "f115", .98397f, 1f)
+        checkVoice(DefaultVoices.femaleDialogue, "f220", .92210f, 1.03f, 1.035f)
+        checkVoice(DefaultVoices.male, null, 1f, 1.05f)
+        checkVoice(DefaultVoices.maleDialogue, "m512", 1.09345f, .98f)
+    }
+
     private class Session : TeraNarrationSession {
         val spoken = mutableListOf<String>()
         override var pronunciationRevision = 0L

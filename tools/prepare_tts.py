@@ -209,6 +209,51 @@ def stage_silero(wheel: Path, dest: Path) -> None:
     marker.write_text(revision, encoding="ascii")
 
 
+def stage_voice_styles(src: Path, dest: Path) -> None:
+    def read(voice: str, stem: str) -> np.ndarray:
+        path = src / voice / f"{stem}.npy"
+        data = np.load(path).astype("<f4", copy=False)
+        shape = (1, 8, 16) if stem == "style_dp" else (1, 50, 256)
+        if data.shape != shape or not np.isfinite(data).all():
+            raise SystemExit(f"Invalid voice style: {path}")
+        return data
+
+    def write(path: Path, data: np.ndarray) -> None:
+        payload = data.astype("<f4", copy=False).tobytes()
+        if not path.is_file() or path.read_bytes() != payload:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(payload)
+
+    def blend(voice: str, stem: str, weights: dict[str, float]) -> np.ndarray:
+        base = read(voice, stem)
+        result = base.copy()
+        for donor, weight in weights.items():
+            result += np.float32(weight) * (read(donor, stem) - base)
+        if stem == "style_ttl":
+            result /= np.linalg.norm(result, axis=-1, keepdims=True)
+        if not np.isfinite(result).all():
+            raise SystemExit(f"Invalid blend for {voice}/{stem}")
+        return result
+
+    for voice in ("ru_f1", "ru_f2", "ru_m1", "ru_m5"):
+        for stem in ("style_ttl", "style_dp"):
+            write(dest / voice / f"{stem}.bin", read(voice, stem))
+
+    def narration(voice: str, key: str, *, encoder: dict[str, float],
+                  sampler: dict[str, float], duration: dict[str, float]) -> None:
+        folder = dest / voice / key
+        write(folder / "style_ttl.bin", blend(voice, "style_ttl", encoder))
+        write(folder / "style_sampler.bin", blend(voice, "style_ttl", sampler))
+        write(folder / "style_dp.bin", blend(voice, "style_dp", duration))
+
+    narration("ru_f1", "f115", encoder={"ru_f2": .53},
+              sampler={"eng_f5": .23, "ru_f2": .29}, duration={"ru_f2": .32})
+    narration("ru_f2", "f220", encoder={"eng_f3": .5},
+              sampler={"eng_f3": .59, "eng_f4_whisper": -.13}, duration={"eng_f3": .35})
+    narration("ru_m5", "m512", encoder={"ru_m1": .28},
+              sampler={"eng_m4": .3, "ru_m1": .13}, duration={"ru_m1": .4})
+
+
 def stage_teratts_assets(wheel: Path) -> None:
     dest = CACHE / "assets" / "tts" / "teratts"
     dest.mkdir(parents=True, exist_ok=True)
@@ -239,18 +284,7 @@ def stage_teratts_assets(wheel: Path) -> None:
         for existing_dir in styles_dst.iterdir():
             if existing_dir.is_dir() and not existing_dir.name.startswith("ru_"):
                 shutil.rmtree(existing_dir)
-    for voice_dir in sorted(styles_src.iterdir()):
-        if not voice_dir.is_dir() or not voice_dir.name.startswith("ru_"):
-            continue
-        for stem, expected_shape in (("style_ttl", (1, 50, 256)), ("style_dp", (1, 8, 16))):
-            npy_path = voice_dir / f"{stem}.npy"
-            bin_path = dest / "styles" / voice_dir.name / f"{stem}.bin"
-            if not bin_path.exists() or bin_path.stat().st_mtime < npy_path.stat().st_mtime:
-                arr = np.load(npy_path).astype("<f4", copy=False)
-                if arr.shape != expected_shape:
-                    raise SystemExit(f"Unexpected shape for {npy_path}: {arr.shape}")
-                bin_path.parent.mkdir(parents=True, exist_ok=True)
-                bin_path.write_bytes(arr.tobytes(order="C"))
+    stage_voice_styles(styles_src, styles_dst)
 
     # 4. RUAccent compact dictionaries + char accent model
     dict_src = TERATTS_CACHE / "ruaccent" / "dictionary"

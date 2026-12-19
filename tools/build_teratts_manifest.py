@@ -18,6 +18,8 @@ WANTED = re.compile(
     r"^(LICENSE|LICENSE-OPENRAIL|RUACCENT_NOTICE\.txt|unicode_indexer\.json"
     r"|models/(text_encoder|duration_predictor|sampler_distilled_cfg3_8step|vocoder)\.onnx"
     r"|styles/ru_(f1|f2|m1|m5)/style_(ttl|dp)\.npy"
+    r"|styles/eng_f3/style_(ttl|dp)\.npy"
+    r"|styles/eng_(f4_whisper|f5|m4)/style_ttl\.npy"
     r"|ruaccent/dictionary/(accents|yo_words)\.json\.gz"
     r"|ruaccent/nn/nn_accent/(model\.onnx|vocab\.txt|config\.json))$"
 )

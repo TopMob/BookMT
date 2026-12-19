@@ -74,6 +74,36 @@
       "sha256": "242882b2f27800e49a6babf46867dabf6dc9b6535b600776a68815fe4d4f4382"
     },
     {
+      "path": "styles/eng_f3/style_dp.npy",
+      "url": "https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8/styles/eng_f3/style_dp.npy",
+      "bytes": 640,
+      "sha256": "8471b25d2db5281feebc6e03af5bfb413c647368d75cdd8cebc44be36def7948"
+    },
+    {
+      "path": "styles/eng_f3/style_ttl.npy",
+      "url": "https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8/styles/eng_f3/style_ttl.npy",
+      "bytes": 51328,
+      "sha256": "95fdfe490f5b3d3cf699495309177c405a38a89707bc9c711f93dc083fe099b6"
+    },
+    {
+      "path": "styles/eng_f4_whisper/style_ttl.npy",
+      "url": "https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8/styles/eng_f4_whisper/style_ttl.npy",
+      "bytes": 51328,
+      "sha256": "ae4a81c2459e4fccb6206b37c3bba518ac3e23fc91344b07516c5e6125257d59"
+    },
+    {
+      "path": "styles/eng_f5/style_ttl.npy",
+      "url": "https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8/styles/eng_f5/style_ttl.npy",
+      "bytes": 51328,
+      "sha256": "b4cc8b6d271d6ee587b13af7bef8f0151821b24d6af546a1167fa885bd962496"
+    },
+    {
+      "path": "styles/eng_m4/style_ttl.npy",
+      "url": "https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8/styles/eng_m4/style_ttl.npy",
+      "bytes": 51328,
+      "sha256": "a8d5016c1aade83d2bdec1e3aa86d0e421ff9e2fb7a781637e64f8a0d8ef663e"
+    },
+    {
       "path": "styles/ru_f1/style_dp.npy",
       "url": "https://huggingface.co/TeraSpace/TeraTTSv2/resolve/4c3bf2eb99c148cb657af10bd3bf717befb714c8/styles/ru_f1/style_dp.npy",
       "bytes": 640,
