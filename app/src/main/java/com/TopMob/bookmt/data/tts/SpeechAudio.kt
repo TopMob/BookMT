@@ -15,7 +15,7 @@ internal object SpeechAudio {
             ?.coerceIn(ReaderSettings.MIN_TTS_SPEED, ReaderSettings.MAX_TTS_SPEED)
             ?: 1f
         if (total > MAX_SYNTHESIS_SPEED * MAX_PLAYBACK_SPEED) {
-            return SpeechSpeedSplit(MAX_SYNTHESIS_SPEED, 1f, total / MAX_SYNTHESIS_SPEED)
+            return SpeechSpeedSplit(synthesisSpeed = 1f, playbackSpeed = 1f, pcmSpeed = total)
         }
         val playback = minOf(total, MAX_PLAYBACK_SPEED)
         return SpeechSpeedSplit(total / playback, playback)

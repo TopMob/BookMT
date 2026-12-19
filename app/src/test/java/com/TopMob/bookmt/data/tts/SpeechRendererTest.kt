@@ -117,16 +117,19 @@ class SpeechRendererTest {
     @Test fun extraSpeedCompressesCachedSpeechAndPauseOnceWithoutMutatingTheOriginal() = runTest {
         val session = RecordingSession(accent())
         val renderer = renderer(session)
-        val original = renderer.render(segment, voice.copy(speed = 2.5f), null)!!
+        val original = renderer.render(segment, voice.copy(speed = 1f), null)!!
         val saved = original.audio.samples.copyOf()
-        val fast = renderer.render(segment, voice.copy(speed = 5f), null)!!
+        val fast = renderer.render(segment, voice.copy(speed = 3f), null)!!
         assertEquals(1f, fast.playbackSpeed, 0f)
         assertEquals(16_000, fast.audio.sampleRate)
-        assertEquals((800 + 4096) / 4, fast.audio.samples.size)
+        assertEquals((saved.size + 2) / 3, fast.audio.samples.size)
+        val legacy = renderer.render(segment, voice.copy(speed = 5f), null)!!
+        assertEquals(1f, legacy.playbackSpeed, 0f)
+        assertArrayEquals(fast.audio.samples, legacy.audio.samples, 0f)
         assertTrue(fast.audio.samples.any { it > 0.01f })
         assertTrue(fast.audio.samples.takeLast(800).all { it == 0f })
         assertArrayEquals(saved, original.audio.samples, 0f)
-        assertEquals(1.25f, session.voices.single().speed, 0f)
+        assertEquals(1f, session.voices.single().speed, 0f)
         assertSame(segment, fast.segment)
     }
 

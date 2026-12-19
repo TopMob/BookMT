@@ -48,8 +48,8 @@ data class ReaderSettings(
         const val MIN_LINE_SPACING = 1.0f
         const val MAX_LINE_SPACING = 2.5f
         const val MIN_TTS_SPEED = 0.75f
-        const val MAX_TTS_SPEED = 5f
-        const val TTS_SPEED_STEPS = 84
+        const val MAX_TTS_SPEED = 3f
+        const val TTS_SPEED_STEPS = 44
     }
 
     /** Bound restored/legacy preferences before they reach sliders or text measurement. */

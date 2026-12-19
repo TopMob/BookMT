@@ -8,6 +8,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadAloudSegmentsTest {
+    @Test fun verseWithEllipsisOrEmphaticEndingsRetainsRhythmAndStanzaBreaks() = runTest {
+        for (ending in listOf("…", "...", "?!", "?..")) {
+            val text = "За речкой гаснут фонари,\nНесёт туман издалека$ending\n" +
+                "И до рассвета, до зари\nМолчит уснувшая река.\n\nНовая строфа."
+            val engine = CaptureEngine()
+            val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+            ReadAloudUseCase(engine).start(content, 0, 220, 550)
+            assertEquals(listOf(165, 220, 165, 550, 550), engine.segments.map { it.pauseAfterMs })
+            engine.segments.forEach { assertEquals(it.text, text.substring(it.startOffset, it.endOffset)) }
+        }
+    }
+
+    @Test fun firstPersonAttributionEndsBeforeTheNextQuestionWithoutSplittingInitials() = runTest {
+        val text = "— Налей мне воды, — попросил я. — Из колодца?"
+        val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+        val engine = CaptureEngine()
+        val reader = ReadAloudUseCase(engine)
+        reader.start(content, 0, 220, 550)
+        assertEquals(listOf("— Налей мне воды, — попросил я.", "— Из колодца?"), engine.segments.map { it.text })
+        assertEquals(listOf(220, 550), engine.segments.map { it.pauseAfterMs })
+        assertEquals(text.indexOf("— Из"), reader.adjacentPhraseOffset(content, 0, 1))
+        val initials = "Я. И. Перельман. Введение."
+        assertEquals(initials.indexOf(" Введение"), speechBoundary(initials, 0))
+    }
+
     @Test fun verseKeepsLineRhythmWithoutChangingOffsetsOrPausesBetweenStanzas() = runTest {
         val text = "Вдали погас последний свет,\nНад речкой тает тихий след.\n" +
             "Скрипит калитка у моста,\nИ снова улица пуста.\n\n— Ты здесь?\n— Конечно!"

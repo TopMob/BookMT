@@ -83,12 +83,12 @@ class OfflineTtsTest {
         assertEquals("Playback failed with " + result.errorMessage, TtsStatus.PLAYING, result.status)
     }
 
-    @Test fun shortPhrasesAtFiveTimesSpeedReachTheLastOffsetAndDrain() {
+    @Test fun shortPhrasesAtTripleSpeedReachTheLastOffsetAndDrain() {
         ActivityScenario.launch(MainActivity::class.java).use {
             val engine = EntryPointAccessors.fromApplication(context, DebugTtsEntryPoint::class.java).ttsEngine()
             runBlocking {
                 try {
-                    engine.prepare(DefaultVoices.assignment.copy(narrator = DefaultVoices.narrator.copy(speed = 5f)))
+                    engine.prepare(DefaultVoices.assignment.copy(narrator = DefaultVoices.narrator.copy(speed = 3f)))
                     withTimeout(60_000) {
                         engine.speak(listOf(TextSegment("Да.", SpeakerRole.NARRATOR, 10),
                             TextSegment("Нет.", SpeakerRole.NARRATOR, 14)))

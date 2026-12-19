@@ -23,6 +23,8 @@ object SpeechTextNormalizer {
             .replace('\uFFFC', ' ')
             .replace("\u00AD", "")
             .replace("\u200B", "")
+            .replace('\u2010', '-')
+            .replace('\u2011', '-')
             .replace(FOOTNOTE_BRACKETS, "")
             .replace(STRAY_MARKERS, "")
             .replace(WHITESPACE, " ")

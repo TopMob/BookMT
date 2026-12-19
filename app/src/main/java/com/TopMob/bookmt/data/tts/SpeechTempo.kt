@@ -1,13 +1,15 @@
 package com.TopMob.bookmt.data.tts
 
+import com.TopMob.bookmt.domain.model.ReaderSettings
 import kotlinx.coroutines.CancellationException
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 internal object SpeechTempo {
     fun compress(samples: FloatArray, rate: Int, speed: Float, isCancelled: () -> Boolean): FloatArray {
-        require(rate > 0 && speed.isFinite() && speed >= 2f)
+        require(rate > 0 && speed in 2f..ReaderSettings.MAX_TTS_SPEED)
         if (samples.isEmpty()) return samples
-        val output = FloatArray((samples.size / speed).roundToInt().coerceAtLeast(1))
+        val output = FloatArray(ceil(samples.size.toDouble() / speed).toInt())
         val toSkip = samples.size - output.size
         val shortest = maxOf(1, rate / 400)
         val longest = maxOf(shortest, rate / 65)

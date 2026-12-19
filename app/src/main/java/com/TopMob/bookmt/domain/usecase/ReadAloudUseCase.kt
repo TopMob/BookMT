@@ -207,7 +207,7 @@ class ReadAloudUseCase {
 
     private fun isVerseBreak(text: String, end: Int): Boolean {
         fun verse(line: String) = line.length in 6..60 && line.first() !in NEW_UTTERANCE_START &&
-            line.count(Char::isLetter) >= 5 && line.dropLast(1).none { it in SENTENCE_END }
+            line.count(Char::isLetter) >= 5 && line.trimEnd { it in SENTENCE_END }.none { it in SENTENCE_END }
         val left = text.substring(maxOf(0, end - 192), end).lines().takeLast(3).map { it.trim() }.takeLastWhile(::verse)
         val right = text.substring(end, minOf(text.length, end + 192)).lineSequence().drop(1).take(3)
             .map { it.trim() }.takeWhile(::verse).toList()
@@ -287,7 +287,8 @@ internal fun speechBoundary(text: String, start: Int, limit: Int = 240): Int {
                 }
             }
             val word = text.substring(start, i).takeLastWhile { it.isLetter() }.lowercase()
-            val abbreviation = c == '.' && !ellipsis && (word.length == 1 || word in ABBREVIATIONS)
+            val singleLetter = word.length == 1 && text[i - 1] != 'я'
+            val abbreviation = c == '.' && !ellipsis && (singleLetter || word in ABBREVIATIONS)
             val after = if (abbreviation && boundary) text.substring(end, minOf(end + 12, text.length)).trimStart().firstOrNull() else null
             val endsSentence = after?.isUpperCase() == true && (word in TERMINAL_ABBREVIATIONS ||
                 (word == "г" && text.substring(start, i - 1).trimEnd().lastOrNull()?.isDigit() == true) ||

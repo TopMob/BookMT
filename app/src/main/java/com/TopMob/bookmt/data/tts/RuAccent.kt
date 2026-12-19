@@ -81,6 +81,8 @@ internal class RuAccent(
             PLURAL_SUBJECT.containsMatchIn(text.substring(start + word.length)) -> applyAccentPositions(word, intArrayOf(2))
         word.equals("плачу", true) && BEHIND.containsMatchIn(text.substring(start + word.length)) ->
             applyAccentPositions(word, intArrayOf(2))
+        word.equals("воды", true) && WATER_REQUEST.containsMatchIn(text.substring(0, start).replace("+", "")) ->
+            applyAccentPositions(word, intArrayOf(3))
         else -> null
     }
 
@@ -160,6 +162,10 @@ internal class RuAccent(
             RegexOption.IGNORE_CASE)
         private val BEHIND = Regex("""^\s+за\s+(?:[а-яё]+(?:ой|ей|ым|им)\s+)?(?:дверью|стеной|ширмой|занавеской|углом|окном)(?!\p{L})""",
             RegexOption.IGNORE_CASE)
+        private val WATER_REQUEST = Regex(
+            """(?<![\p{L}-])(?:(?:дай|подай|налей|принеси|выпей)(?:те)?(?:-ка)?|хочу|хочешь|хотите|выпил[аи]?|попил[аи]?)""" +
+                """(?:\s+(?:мне|ему|ей|нам|им|себе))?\s+$""", RegexOption.IGNORE_CASE,
+        )
         private val PLURAL_SUBJECT = Regex("""^\s+(?:(?:ещ[её]|уже|вокруг|тут|там|здесь|давно|крепко|вместе)\s+){1,3}(?:не\s+)?[а-яё]+(?:али|яли|ели|или|ули|шли)(?:сь)?(?!\p{L})""",
             RegexOption.IGNORE_CASE)
         private const val MAX_WORD_LENGTH = 58

@@ -6,6 +6,11 @@ import org.junit.Test
 
 class SpeechTextNormalizerTest {
 
+    @Test fun typographicHyphensKeepParticlesAndWordPartsSeparate() {
+        assertEquals("Когда-то давным-давно кто-то сказал мне это.",
+            SpeechTextNormalizer.normalize("Когда\u2011то давным\u2010давно кто-то ска\u00ADзал мне это.").text)
+    }
+
     @Test fun pairedRussianInitialsAreSpokenWithoutSentenceBreaks() {
         assertEquals("А эс Пушкин и эн вэ Гоголь.", SpeechTextNormalizer.normalize("А.С. Пушкин и Н. В. Гоголь.").text)
         assertEquals("В г. Москве.", SpeechTextNormalizer.normalize("В г. Москве.").text)

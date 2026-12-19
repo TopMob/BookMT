@@ -121,13 +121,19 @@ class ReaderSettingsCodecTest {
         assertEquals(AppearanceSettings(), prefs.toReaderSettings().appearance)
     }
 
-    @Test fun `tts speed up to 5x round trips and higher values clamp to max`() {
+    @Test fun `tts speed up to 3x round trips and higher legacy values clamp to max`() {
         val prefs = mutablePreferencesOf()
-        for (rate in listOf(0.75f, 2.25f, 2.5f, 3.5f, 5f)) {
+        for (rate in listOf(0.75f, 2.25f, 2.5f, 2.55f, 2.95f, 3f)) {
             prefs.writeReaderSettings(ReaderSettings(ttsSpeed = rate))
             assertEquals(rate, prefs.toReaderSettings().ttsSpeed, 0.001f)
         }
-        assertEquals(5f, ReaderSettings(ttsSpeed = 6f).sanitized().ttsSpeed, 0.001f)
+        for (rate in listOf(3.05f, 3.5f, 5f)) {
+            prefs[floatPreferencesKey("tts_speed")] = rate
+            val restored = prefs.toReaderSettings()
+            assertEquals(3f, restored.ttsSpeed, 0f)
+            prefs.writeReaderSettings(restored)
+            assertEquals(3f, prefs[floatPreferencesKey("tts_speed")]!!, 0f)
+        }
         assertEquals(0.05f, (ReaderSettings.MAX_TTS_SPEED - ReaderSettings.MIN_TTS_SPEED) /
             (ReaderSettings.TTS_SPEED_STEPS + 1), 0.0001f)
     }

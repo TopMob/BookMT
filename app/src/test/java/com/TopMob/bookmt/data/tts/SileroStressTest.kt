@@ -108,6 +108,24 @@ class SileroStressTest {
         assertEquals("Вс+ё ещё спали.", accent(model, rules).processAll("Все ещё спали."))
     }
 
+    @Test fun drinkingWaterIsDistinctFromPluralWatersAndRespectsAuthorAndBookStress() {
+        val model = SileroPredictor { _, words, _ ->
+            words.mapValues { (_, word) -> if (word == "воды") "в+оды" else word }
+        }
+        val reader = accent(model)
+        assertEquals("Налей-ка мне вод+ы.", reader.processAll("Налей-ка мне воды."))
+        assertEquals("Хочешь вод+ы?", reader.processAll("Хочешь воды?"))
+        assertEquals("Я в+ыпил вод+ы.", reader.processAll("Я в+ыпил воды."))
+        assertEquals("вод+ы.", reader.annotate(PronunciationInput("воды.", before = "Подайте нам")))
+        assertEquals("Тихие в+оды реки.", reader.processAll("Тихие воды реки."))
+        assertEquals("Дай мне в+оды.", reader.processAll("Дай мне в+оды."))
+        val rules = object : PronunciationOverrides {
+            override val revision = 1L
+            override fun lookup(bookId: Long?, word: String) = if (bookId == 1L && word == "воды") "в+оды" else null
+        }
+        assertEquals("Дай в+оды.", accent(model, rules).annotate(PronunciationInput("Дай воды.", bookId = 1L)))
+    }
+
     @Test fun yoFollowsTheStressedVowelAndUncertainWordsFallBack() {
         val second = floatArrayOf(0.1f, 0.9f)
         val firstE = floatArrayOf(0.1f, 0.9f, 0f)

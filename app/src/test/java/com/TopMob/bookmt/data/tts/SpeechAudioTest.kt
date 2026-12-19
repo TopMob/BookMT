@@ -85,12 +85,14 @@ class SpeechAudioTest {
         assertEquals(1.0f, invalid.playbackSpeed, 0.001f)
 
         val clamped = SpeechAudio.splitSpeed(10.0f)
-        assertEquals(1.25f, clamped.synthesisSpeed, 0.001f)
+        assertEquals(1f, clamped.synthesisSpeed, 0.001f)
         assertEquals(1f, clamped.playbackSpeed, 0.001f)
-        assertEquals(4f, clamped.pcmSpeed, 0.001f)
-        for (step in 15..100) {
+        assertEquals(3f, clamped.pcmSpeed, 0.001f)
+        assertEquals(SpeechAudio.splitSpeed(3f), clamped)
+        for (step in 15..60) {
             val requested = step / 20f
             val speed = SpeechAudio.splitSpeed(requested)
+            if (requested > 2.5f) assertEquals(SpeechSpeedSplit(1f, 1f, requested), speed)
             assertTrue(speed.synthesisSpeed <= 1.25f && speed.playbackSpeed <= 2f)
             assertEquals(requested, speed.synthesisSpeed * speed.playbackSpeed * speed.pcmSpeed, 0.0001f)
         }
