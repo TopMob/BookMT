@@ -11,12 +11,22 @@ internal class SileroContext(private val tokenId: (String) -> Long?) {
         predict: (LongArray) -> Float,
     ): String? {
         val end = start + word.length
-        val before = window.substring(maxOf(0, start - 300), start)
-        val after = window.substring(end, minOf(window.length, end + 300))
-        val previous = before.indexOfLast { it in CLAUSE_BREAKS }
-        val next = after.indexOfFirst { it in CLAUSE_BREAKS }
-        val prefix = if (previous >= 0 && containsWord(before.take(previous), word)) before.drop(previous + 1) else before
-        val suffix = if (next >= 0 && containsWord(after.drop(next + 1), word)) after.take(next + 1) else after
+        val before = window.substring(maxOf(0, start - 300), start).replace("+", "")
+        val after = window.substring(end, minOf(window.length, end + 300)).replace("+", "")
+        val previous = TOKEN.findAll(before).lastOrNull { it.value.equals(word, true) }
+        val next = TOKEN.findAll(after).firstOrNull { it.value.equals(word, true) }
+        val prefix = previous?.let {
+            val between = before.substring(it.range.last + 1)
+            val cut = between.indexOfLast { c -> c in CLAUSE_BREAKS }
+            if (cut >= 0) between.substring(cut + 1)
+            else CONJUNCTION.findAll(between).lastOrNull()?.let { match -> between.substring(match.range.last + 1) }
+        } ?: before
+        val suffix = next?.let {
+            val between = after.substring(0, it.range.first)
+            val cut = between.indexOfFirst { c -> c in CLAUSE_BREAKS }
+            if (cut >= 0) between.substring(0, cut + 1)
+            else CONJUNCTION.find(between)?.let { match -> between.substring(0, match.range.first) }
+        } ?: after
         val left = clean(prefix).trimStart(' ', '.', ',', '!', '?', '-')
             .lowercase().replaceFirstChar { it.uppercaseChar() }.takeLast(150)
         val right = clean(suffix).let {
@@ -51,9 +61,6 @@ internal class SileroContext(private val tokenId: (String) -> Long?) {
     }
 
     private fun boundary(ch: Char?) = ch == null || (ch != '-' && !RuAccent.isCyrillic(ch))
-
-    private fun containsWord(text: String, word: String) =
-        TOKEN.findAll(text).any { it.value.equals(word, ignoreCase = true) }
 
     private fun required(token: String) = requireNotNull(tokenId(token))
 
@@ -91,6 +98,7 @@ internal class SileroContext(private val tokenId: (String) -> Long?) {
 
     companion object {
         private const val CLAUSE_BREAKS = ".,!?;:"
+        private val CONJUNCTION = Regex("""\s+(?:и|или|либо|но|а)\s+""", RegexOption.IGNORE_CASE)
         private val EXTRA = Regex("""[^a-zA-Zа-яА-ЯёЁ0-9\s.!?,\-]""")
         private val DASH = Regex("-{2,}")
         private val BEFORE_PUNCT = Regex("""\s+([.,!?])""")

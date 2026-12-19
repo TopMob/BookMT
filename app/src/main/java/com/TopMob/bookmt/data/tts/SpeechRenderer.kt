@@ -56,8 +56,11 @@ internal class SpeechRenderer(
         val speed = SpeechAudio.splitSpeed(voice.speed)
         val synthVoice = voice.copy(speed = speed.synthesisSpeed)
         val key = CachedAudioKey(clauses, normalized.language, synthVoice)
-        val audio = audioCache[key] ?: synthesize(clauses, synthVoice, normalized.language, isCancelled)
+        val original = audioCache[key] ?: synthesize(clauses, synthVoice, normalized.language, isCancelled)
             .also { cacheAudio(key, it) }
+        val audio = if (speed.pcmSpeed == 1f) original else original.copy(
+            samples = SpeechTempo.compress(original.samples, original.sampleRate, speed.pcmSpeed, isCancelled),
+        )
         RenderedSpeech(segment, voice, bookId, audio, speed.playbackSpeed, revision)
     }
 
@@ -86,16 +89,15 @@ internal class SpeechRenderer(
             )
             if (isCancelled()) throw CancellationException("Read aloud stopped")
             if (audio.samples.isNotEmpty()) {
-                sampleRate = audio.sampleRate
                 val scaledPause = (clause.pauseAfterMs / voice.speed).toInt()
-                val trimmed = SpeechAudio.trimAndPad(
+                val trimmed = SpeechAudio.prepareClause(
                     samples = audio.samples,
                     rate = audio.sampleRate,
                     pauseMs = scaledPause,
+                    text = clause.text,
                 )
-                val pauseSamples = (audio.sampleRate.toLong() * scaledPause.coerceIn(0, 3000) / 1000).toInt()
-                val speechSamples = (trimmed.size - pauseSamples).coerceAtLeast(0)
-                SpeechAudio.normalizeLoudness(trimmed, speechSamples)
+                if (trimmed.isEmpty()) continue
+                sampleRate = audio.sampleRate
                 renderedChunks += trimmed
             }
         }

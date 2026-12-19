@@ -61,7 +61,7 @@ internal object TeraTtsTextPrep {
     private val MULTIPLE_SPACES = Regex(" {2,}")
     private val ACUTE = Regex("""([аеёиоуыэюяАЕЁИОУЫЭЮЯ])\u0301""")
     private val NON_STRESS_PLUS = Regex("""\+(?![аеёиоуыэюяАЕЁИОУЫЭЮЯ])""")
-    private val ELLIPSIS = Regex("""…+|\.{3,}""")
+    private val PUNCTUATION_RUN = Regex("""[!?.…]{2,}|…""")
     private val INLINE_DASH = Regex("""(?<=[\p{L}\d])\s*[—–]\s*(?=\p{L})""")
     private val PUNCT_NEEDS_SPACE = Regex("""[,.!?;:…](?=[^\s<])""")
     private val NUMBER_NEEDS_SPACE = Regex("""(?<=\d)(?=[A-Za-zА-Яа-яЁё])""")
@@ -107,7 +107,14 @@ internal object TeraTtsTextPrep {
             text = NON_STRESS_PLUS.replace(text, " ")
         }
         // Map unsupported punctuation before filtering it out of the model input.
-        text = ELLIPSIS.replace(text, ".")
+        text = PUNCTUATION_RUN.replace(text) {
+            when {
+                '?' in it.value && '!' in it.value -> "?!"
+                '?' in it.value -> "?"
+                '!' in it.value -> "!"
+                else -> "..."
+            }
+        }
         text = INLINE_DASH.replace(text, ", ")
         text = addPunctuationSpaces(text)
         text = NUMBER_NEEDS_SPACE.replace(text, " ")
@@ -164,10 +171,18 @@ internal fun teraClauses(text: String, finalPauseMs: Int): List<SpeechClause> {
             if (text[limit++] != '+') spokenChars++
         }
         if (limit == text.length) break
-        val space = text.lastIndexOf(' ', limit)
+        val clause = (limit downTo start + 80).firstOrNull {
+            text[it] == ' ' && text[it - 1] in ",;:!?"
+        }
+        val space = clause ?: text.lastIndexOf(' ', limit)
         val end = if (space > start) space else text.indexOf(' ', limit)
         if (end < 0) break
-        result += SpeechClause(text.substring(start, end), 100)
+        val pause = when (text[end - 1]) {
+            ';', ':', '!', '?' -> 220
+            ',' -> 150
+            else -> 100
+        }
+        result += SpeechClause(text.substring(start, end), pause)
         start = end + 1
     }
     result += SpeechClause(text.substring(start), finalPauseMs)

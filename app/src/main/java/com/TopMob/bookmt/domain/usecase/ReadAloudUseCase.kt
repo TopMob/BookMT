@@ -115,6 +115,8 @@ class ReadAloudUseCase {
                 val isLastSegmentInChapter = chunkEnd == text.length && segIdx == analyzed.lastIndex
                 emitSingleVoiceRange(
                     text = seg.text,
+                    chapterText = text,
+                    rangeStart = seg.startOffset - chapterStartOffset,
                     baseOffset = seg.startOffset,
                     startIndex = (chapterStartOffset + startInChapter - seg.startOffset).coerceAtLeast(0),
                     role = seg.role,
@@ -139,6 +141,8 @@ class ReadAloudUseCase {
         sentencePauseMs: Int,
         paragraphPauseMs: Int,
         nextRole: SpeakerRole?,
+        chapterText: String = text,
+        rangeStart: Int = 0,
     ) {
         var cursor = startIndex
         while (cursor < text.length) {
@@ -161,20 +165,24 @@ class ReadAloudUseCase {
                 nextChar in NEW_UTTERANCE_START || nextChar.isUpperCase()
             )
             val isTitleOrHeading = hasNewline && raw.trim().length <= 60 && !raw.contains('.')
-            val isEndOfBlock = end == text.length && isEndOfSource
             val reachesEndOfRange = next >= text.length
+            val isEndOfBlock = reachesEndOfRange && isEndOfSource
             val isRoleSwitch = reachesEndOfRange && nextRole != null && nextRole != role
+            val verseBreak = newlineCount == 1 && !isRoleSwitch && !isEndOfBlock &&
+                isVerseBreak(chapterText, rangeStart + contentEnd)
             val paragraph = isEndOfBlock || (reachesEndOfRange && !isRoleSwitch && hasNewline) ||
                 (hasNewline && (newlineCount >= 2 || sentence || isTitleOrHeading || nextIsNewUtterance))
             val pause = when {
+                verseBreak -> if (sentence) sentencePauseMs else sentencePauseMs * 3 / 4
                 paragraph -> paragraphPauseMs
-                isRoleSwitch && (role == SpeakerRole.NARRATOR || nextRole == SpeakerRole.NARRATOR) ->
-                    maxOf(100, minOf(150, sentencePauseMs))
-                isRoleSwitch -> maxOf(180, sentencePauseMs)
+                !sentence && isRoleSwitch && (role == SpeakerRole.NARRATOR || nextRole == SpeakerRole.NARRATOR) ->
+                    minOf(150, sentencePauseMs)
+                isRoleSwitch -> sentencePauseMs
+                stripped.endsWith('…') || stripped.endsWith("...") -> sentencePauseMs * 3 / 2
                 sentence -> sentencePauseMs
-                clause -> maxOf(160, (sentencePauseMs * 0.65f).toInt())
-                hasNewline -> maxOf(140, (sentencePauseMs * 0.5f).toInt())
-                else -> 120
+                clause -> sentencePauseMs * 2 / 3
+                hasNewline -> sentencePauseMs / 2
+                else -> minOf(100, sentencePauseMs / 2)
             }
             if (batch.any(Char::isLetterOrDigit)) emit(
                 TextSegment(
@@ -196,6 +204,17 @@ class ReadAloudUseCase {
     fun resume() = engine.resume()
     fun stop() = engine.stop()
     fun release() = engine.release()
+
+    private fun isVerseBreak(text: String, end: Int): Boolean {
+        fun verse(line: String) = line.length in 6..60 && line.first() !in NEW_UTTERANCE_START &&
+            line.count(Char::isLetter) >= 5 && line.dropLast(1).none { it in SENTENCE_END }
+        val left = text.substring(maxOf(0, end - 192), end).lines().takeLast(3).map { it.trim() }.takeLastWhile(::verse)
+        val right = text.substring(end, minOf(text.length, end + 192)).lineSequence().drop(1).take(3)
+            .map { it.trim() }.takeWhile(::verse).toList()
+        if (left.isEmpty() || right.isEmpty() || left.size + right.size < 3) return false
+        if (left.takeLast(2).all { it.last() in SENTENCE_END }) return false
+        return (left + right).count { it.last() !in SENTENCE_END } >= 2
+    }
 
     /** Seek using exactly the same narrator/dialogue ranges as playback. */
     suspend fun adjacentPhraseOffset(
@@ -258,13 +277,24 @@ internal fun speechBoundary(text: String, start: Int, limit: Int = 240): Int {
             var end = i + 1
             while (end < text.length && text[end] in ".!?…\"'»«”’‘›‹)]}") end++
             val boundary = end == text.length || text[end].isWhitespace()
+            val ellipsis = c == '…' || text.startsWith("...", i)
+            if (ellipsis && (i until end).all { text[it] in ".…" }) {
+                var next = end
+                while (next < hardEnd && text[next].isWhitespace() && text[next] !in "\r\n") next++
+                if (next < hardEnd && text[next].isLowerCase()) {
+                    i = end
+                    continue
+                }
+            }
             val word = text.substring(start, i).takeLastWhile { it.isLetter() }.lowercase()
-            val abbreviation = c == '.' && ((word.length == 1 && word.firstOrNull()?.isLetter() == true) || word in ABBREVIATIONS)
+            val abbreviation = c == '.' && !ellipsis && (word.length == 1 || word in ABBREVIATIONS)
             val after = if (abbreviation && boundary) text.substring(end, minOf(end + 12, text.length)).trimStart().firstOrNull() else null
             val endsSentence = after?.isUpperCase() == true && (word in TERMINAL_ABBREVIATIONS ||
                 (word == "г" && text.substring(start, i - 1).trimEnd().lastOrNull()?.isDigit() == true) ||
                 (word in setOf("д", "п") && text.substring(start, i).contains("т.")))
             if (boundary && (!abbreviation || endsSentence) && end <= hardEnd) return end
+            i = end
+            continue
         }
         i++
     }

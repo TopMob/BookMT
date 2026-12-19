@@ -47,6 +47,10 @@ class OfflineTtsTest {
             assertEquals("з+амок.", pronounce("з+амок.", "Мы повесили на дверь новый"))
             assertTrue(pronounce("Пекарь просеял муку через сито.").contains("мук+у"))
             assertTrue(pronounce("Он не мог больше выносить эту муку.").contains("м+уку"))
+            val locks = pronounce("Старинный замок и навесной замок.")
+            assertTrue(locks.indexOf("з+амок") >= 0 && locks.indexOf("зам+ок") > locks.indexOf("з+амок"))
+            assertTrue(pronounce("Все ещё спали.").startsWith("Вс+е "))
+            assertTrue(pronounce("Я плачу за закрытой дверью.").contains("пл+ачу"))
         } finally { session.release() }
     }
 
@@ -77,6 +81,23 @@ class OfflineTtsTest {
         }
         assertEquals(sessionId, result.sessionId)
         assertEquals("Playback failed with " + result.errorMessage, TtsStatus.PLAYING, result.status)
+    }
+
+    @Test fun shortPhrasesAtFiveTimesSpeedReachTheLastOffsetAndDrain() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val engine = EntryPointAccessors.fromApplication(context, DebugTtsEntryPoint::class.java).ttsEngine()
+            runBlocking {
+                try {
+                    engine.prepare(DefaultVoices.assignment.copy(narrator = DefaultVoices.narrator.copy(speed = 5f)))
+                    withTimeout(60_000) {
+                        engine.speak(listOf(TextSegment("Да.", SpeakerRole.NARRATOR, 10),
+                            TextSegment("Нет.", SpeakerRole.NARRATOR, 14)))
+                    }
+                    assertEquals(TtsStatus.IDLE, engine.state.value.status)
+                    assertEquals(14, engine.state.value.currentOffset)
+                } finally { engine.release() }
+            }
+        }
     }
 
     @Test fun foregroundPlaybackPausesResumesAndStops() {

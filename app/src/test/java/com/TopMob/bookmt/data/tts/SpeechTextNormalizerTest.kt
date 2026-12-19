@@ -6,6 +6,11 @@ import org.junit.Test
 
 class SpeechTextNormalizerTest {
 
+    @Test fun pairedRussianInitialsAreSpokenWithoutSentenceBreaks() {
+        assertEquals("А эс Пушкин и эн вэ Гоголь.", SpeechTextNormalizer.normalize("А.С. Пушкин и Н. В. Гоголь.").text)
+        assertEquals("В г. Москве.", SpeechTextNormalizer.normalize("В г. Москве.").text)
+    }
+
     @Test
     fun `detects Russian and English text`() {
         assertEquals("ru", SpeechTextNormalizer.detectLanguage("Привет, мир!"))

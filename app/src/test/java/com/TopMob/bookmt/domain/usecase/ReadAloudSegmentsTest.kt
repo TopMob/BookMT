@@ -8,6 +8,36 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ReadAloudSegmentsTest {
+    @Test fun verseKeepsLineRhythmWithoutChangingOffsetsOrPausesBetweenStanzas() = runTest {
+        val text = "Вдали погас последний свет,\nНад речкой тает тихий след.\n" +
+            "Скрипит калитка у моста,\nИ снова улица пуста.\n\n— Ты здесь?\n— Конечно!"
+        for (multi in listOf(false, true)) {
+            val engine = CaptureEngine()
+            val analyzer = com.TopMob.bookmt.data.tts.HeuristicTextAnalyzer(com.TopMob.bookmt.util.TestDispatcherProvider())
+            val reader = ReadAloudUseCase(engine, analyzer)
+            val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+            reader.start(content, 0, 200, 600, multi)
+            val lines = engine.segments
+            assertEquals(listOf(150, 200, 150, 600), lines.take(4).map { it.pauseAfterMs })
+            assertEquals(text.indexOf("Над"), reader.adjacentPhraseOffset(content, 0, 1, multi))
+            lines.forEach { assertEquals(it.text, text.substring(it.startOffset, it.endOffset)) }
+        }
+    }
+
+    @Test fun hesitationsStayTogetherAndARealSentenceEndStillAllowsSeeking() = runTest {
+        assertEquals(4, speechBoundary("Я... Потом скажу.", 0))
+        assertEquals(2, speechBoundary("Я… Потом скажу.", 0))
+        val text = "Ты правда вернёшься?.. Я… я не знаю... что сказать. Подожди… Потом."
+        val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)
+        val engine = CaptureEngine()
+        val reader = ReadAloudUseCase(engine)
+        reader.start(content, 0, 200, 600)
+        assertEquals(listOf("Ты правда вернёшься?..", "Я… я не знаю... что сказать.", "Подожди…", "Потом."),
+            engine.segments.map { it.text })
+        assertEquals(listOf(200, 200, 300, 600), engine.segments.map { it.pauseAfterMs })
+        assertEquals(text.indexOf("Подожди"), reader.adjacentPhraseOffset(content, text.indexOf("Я…"), 1))
+    }
+
     @Test fun neighboringWordsSurviveLongSentenceSplitsAndSeekingWithoutChangingSpokenRanges() = runTest {
         val text = "слово ".repeat(38) + "дверной замок сломался. Следующая фраза."
         val content = BookContent("Book", null, listOf(Chapter(0, "", text, 0)), TableOfContents.EMPTY)

@@ -100,7 +100,7 @@ internal class TeraTtsSession(
 
         val styleName = voice.modelAssetPath.ifBlank { "ru_f1" }
         val style = styles.getOrPut(styleName) { loadStyle(styleName) }
-        val speed = voice.speed.coerceIn(0.5f, com.TopMob.bookmt.domain.model.ReaderSettings.MAX_TTS_SPEED)
+        val speed = voice.speed.coerceIn(0.5f, SpeechAudio.MAX_SYNTHESIS_SPEED)
         val durationScale = 1f / speed
 
         val tLen = prepared.modelIds.size.toLong()

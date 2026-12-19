@@ -1,31 +1,27 @@
 package com.TopMob.bookmt.data.tts
 
+import com.TopMob.bookmt.domain.model.ReaderSettings
 import kotlin.math.sqrt
 
 internal data class SpeechSpeedSplit(
     val synthesisSpeed: Float,
     val playbackSpeed: Float,
+    val pcmSpeed: Float = 1f,
 )
 
-/** Removes model-generated boundary silence; speech inside the phrase is never time-stretched. */
 internal object SpeechAudio {
-    /**
-     * Splits requested reading speed into neural synthesis speed and `AudioTrack` playback speed.
-     *
-     * Android `AudioTrack` Sonic time-stretching safely supports `0.5×..2.0×` with preserved pitch.
-     * Across `0.75×..2.0×`, neural synthesis stays at `1.0×` so models never clip sentence endings.
-     * Above `2.0×` (up to `2.5×`), `AudioTrack` runs at `2.0×` and synthesis applies only a mild
-     * `<= 1.25×` speedup.
-     */
     fun splitSpeed(requestedSpeed: Float): SpeechSpeedSplit {
         val total = requestedSpeed.takeIf { it.isFinite() }
-            ?.coerceIn(0.5f, com.TopMob.bookmt.domain.model.ReaderSettings.MAX_TTS_SPEED)
+            ?.coerceIn(ReaderSettings.MIN_TTS_SPEED, ReaderSettings.MAX_TTS_SPEED)
             ?: 1f
-        val playback = total.coerceIn(0.5f, MAX_PLAYBACK_SPEED)
-        val synthesis = (total / playback).coerceIn(0.5f, MAX_SYNTHESIS_SPEED)
-        return SpeechSpeedSplit(synthesisSpeed = synthesis, playbackSpeed = playback)
+        if (total > MAX_SYNTHESIS_SPEED * MAX_PLAYBACK_SPEED) {
+            return SpeechSpeedSplit(MAX_SYNTHESIS_SPEED, 1f, total / MAX_SYNTHESIS_SPEED)
+        }
+        val playback = minOf(total, MAX_PLAYBACK_SPEED)
+        return SpeechSpeedSplit(total / playback, playback)
     }
-    fun trimAndPad(samples: FloatArray, rate: Int, pauseMs: Int): FloatArray {
+
+    fun prepareClause(samples: FloatArray, rate: Int, pauseMs: Int, text: String): FloatArray {
         if (samples.isEmpty() || rate <= 0) return samples
         val window = (rate / 100).coerceAtLeast(1)
         val peak = samples.maxOf { kotlin.math.abs(it) }
@@ -38,31 +34,33 @@ internal object SpeechAudio {
         }
         var from = 0
         while (from + window < samples.size && !audible(from)) from += window
+        if (!audible(from)) return FloatArray(0)
         var to = samples.size
-        while (to - window > from && !audible(to - window)) to -= window
-        // Retain quiet onsets and endings instead of cutting exactly at the threshold.
-        from = maxOf(0, from - rate * 40 / 1000)
-        to = minOf(samples.size, to + rate * 70 / 1000)
-        if (to <= from || peak < .0005f) {
-            val silence = rate.toLong() * pauseMs.coerceIn(0, 3000) / 1000
-            return FloatArray(samples.size + silence.toInt()).also { samples.copyInto(it, 0, 0, samples.size) }
+        val lastLetter = text.lastOrNull(Char::isLetterOrDigit)?.lowercaseChar()
+        if (lastLetter != null && lastLetter in "аеёиоуыэюя" && to - from > 20 * window &&
+            (3..12).none { audible(to - it * window) }) {
+            to -= 2 * window
         }
-        val silence = rate.toLong() * pauseMs.coerceIn(0, 3000) / 1000
-        val speechLength = to - from
-        val result = FloatArray(speechLength + silence.toInt())
-        samples.copyInto(result, 0, from, to)
-        // Soft 5ms edge ramp prevents clicks/pops between concatenated utterances.
-        val fadeSamples = minOf(rate * 5 / 1000, speechLength / 4)
+        while (to - window > from && !audible(to - window)) to -= window
+        val target = (rate.toLong() * pauseMs.coerceIn(0, 3000) / 1000).toInt()
+        val lead = minOf(rate * 40 / 1000, maxOf(from, target))
+        val tail = minOf(samples.size - to, rate * 70 / 1000)
+        val result = FloatArray(to - from + maxOf(target, lead + tail))
+        val start = maxOf(0, lead - from)
+        val end = lead + to - from + tail
+        samples.copyInto(result, start, maxOf(0, from - lead), to + tail)
+        val fadeSamples = minOf(rate * 5 / 1000, (end - start) / 4)
         for (i in 0 until fadeSamples) {
             val gain = i.toFloat() / fadeSamples
-            result[i] *= gain
-            result[speechLength - 1 - i] *= gain
+            result[start + i] *= gain
+            result[end - 1 - i] *= gain
         }
+        normalizeLoudness(result, end)
         return result
     }
 
     /** Equalizes perceived volume across different speaker styles while avoiding clipping. */
-    fun normalizeLoudness(buffer: FloatArray, speechLength: Int = buffer.size) {
+    private fun normalizeLoudness(buffer: FloatArray, speechLength: Int) {
         if (speechLength <= 0) return
         var sumSq = 0.0
         var speechPeak = 0f

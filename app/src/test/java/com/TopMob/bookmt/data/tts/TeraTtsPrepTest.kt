@@ -10,6 +10,19 @@ import java.nio.ByteBuffer
 
 class TeraTtsPrepTest {
 
+    @Test fun expressivePunctuationSurvivesFilteringAndLongClausesPreferMeaningfulBreaks() {
+        val indexer = TeraUnicodeIndexer(IntArray(65_536) { it })
+        fun input(text: String) = TeraTtsTextPrep.prepare(text, "ru", indexer)!!.modelIds
+            .map { it.toInt().toChar() }.joinToString("")
+        assertEquals("<ru>Правда?</ru>", input("Правда?.."))
+        assertEquals("<ru>Правда?!</ru>", input("Правда?!"))
+        assertEquals("<ru>Да!</ru>", input("Да!!!"))
+        assertEquals("<ru>Я... я подожду.</ru>", input("Я…я подожду."))
+        val first = "д+олго ".repeat(24) + "жд+али,"
+        val second = "а потом " + "пошл+и ".repeat(20).trim()
+        assertEquals(listOf(SpeechClause(first, 150), SpeechClause(second, 550)), teraClauses("$first $second", 550))
+    }
+
     @Test fun overlongUnknownWordsBypassTheClassifierWithoutDroppingTheSentence() {
         val seen = mutableListOf<Int>()
         val accent = RuAccent(

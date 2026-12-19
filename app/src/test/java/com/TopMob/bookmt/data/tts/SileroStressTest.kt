@@ -78,6 +78,36 @@ class SileroStressTest {
         assertEquals("берег+у", form)
     }
 
+    @Test fun conjunctionSeparatesConflictingCluesEvenBesideAuthorStress() {
+        val entry = Homograph(null, listOf("зам+ок" to "навесной #", "з+амок" to "# и навесной"))
+        val sentence = "Старинный з+амок и навесной замок."
+        val solver = SileroContext { null }
+        assertEquals("зам+ок", solver.resolve(sentence, sentence.lastIndexOf("замок"), "замок", entry) { error("Unexpected inference") })
+        val both = sentence.replace("+", "")
+        assertNull(solver.resolve(both, both.indexOf("замок"), "замок", entry) { error("Unexpected inference") })
+    }
+
+    @Test fun pluralSubjectsAndLocationCluesRespectExplicitStressAndOverrides() {
+        val model = SileroPredictor { _, words, _ ->
+            words.mapValues { (_, word) -> when (word) {
+                "все" -> "вс+ё"
+                "плачу" -> "плач+у"
+                else -> word
+            } }
+        }
+        val reader = accent(model)
+        assertEquals("Вс+е вокруг уже спали.", reader.processAll("Все вокруг уже спали."))
+        assertEquals("Она вс+ё ещё спала.", reader.processAll("Она все ещё спала."))
+        assertEquals("Я пл+ачу за закрытой дверью.", reader.processAll("Я плачу за закрытой дверью."))
+        assertEquals("Я плач+у за билет.", reader.processAll("Я плачу за билет."))
+        assertEquals("Вс+ё ещё спали.", reader.processAll("Вс+ё ещё спали."))
+        val rules = object : PronunciationOverrides {
+            override val revision = 1L
+            override fun lookup(bookId: Long?, word: String) = if (word == "Все") "Вс+ё" else null
+        }
+        assertEquals("Вс+ё ещё спали.", accent(model, rules).processAll("Все ещё спали."))
+    }
+
     @Test fun yoFollowsTheStressedVowelAndUncertainWordsFallBack() {
         val second = floatArrayOf(0.1f, 0.9f)
         val firstE = floatArrayOf(0.1f, 0.9f, 0f)

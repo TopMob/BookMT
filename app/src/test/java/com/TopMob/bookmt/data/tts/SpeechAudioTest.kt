@@ -6,11 +6,28 @@ import org.junit.Test
 class SpeechAudioTest {
     @Test fun removesBoundarySilenceAndAddsRequestedPauseWithoutClippingSpeech() {
         val samples = FloatArray(1000) + FloatArray(500) { .2f } + FloatArray(2000)
-        val output = SpeechAudio.trimAndPad(samples, 1000, 300)
-        assertEquals(500, output.count { it == .2f })
+        val output = SpeechAudio.prepareClause(samples, 1000, 300, "Свет")
+        assertEquals(500, output.count { it > .1f })
         assertTrue(output.size < samples.size)
-        assertTrue(output.takeLast(300).all { it == 0f })
-        assertEquals(40 + 500 + 70 + 300, output.size)
+        assertEquals(500 + 300, output.size)
+        val next = SpeechAudio.prepareClause(FloatArray(500) { .2f }, 1000, 300, "День")
+        val gap = output.size - output.indexOfLast { it != 0f } - 1 + next.indexOfFirst { it != 0f }
+        assertTrue(gap in 300..305)
+        assertEquals(500, SpeechAudio.prepareClause(FloatArray(500) { .2f }, 1000, 0, "День").size)
+    }
+
+    @Test fun shortPausesKeepQuietSpeechAndIgnoreIsolatedVowelTailClicks() {
+        val onset = FloatArray(50) { .001f }
+        val ending = FloatArray(80) { .001f }
+        val samples = onset + FloatArray(500) { .5f } + ending
+        val speech = SpeechAudio.prepareClause(samples, 1000, 0, "Огни.")
+        assertEquals(610, speech.size)
+        assertTrue(speech[10] > 0 && speech[speech.lastIndex - 10] > 0)
+        val click = samples + FloatArray(120) + FloatArray(10) { .15f }
+        val cleaned = SpeechAudio.prepareClause(click, 1000, 0, "Огни!»")
+        assertArrayEquals(speech, cleaned, .00001f)
+        assertTrue(SpeechAudio.prepareClause(click, 1000, 0, "Свет.").size > speech.size)
+        assertTrue(SpeechAudio.prepareClause(FloatArray(500), 1000, 300, "Тишина").isEmpty())
     }
 
     @Test fun splitsCommasColonsAndInlineSentencesWithDistinctPauses() {
@@ -67,8 +84,15 @@ class SpeechAudioTest {
         assertEquals(1.0f, invalid.synthesisSpeed, 0.001f)
         assertEquals(1.0f, invalid.playbackSpeed, 0.001f)
 
-        val clamped = SpeechAudio.splitSpeed(5.0f)
+        val clamped = SpeechAudio.splitSpeed(10.0f)
         assertEquals(1.25f, clamped.synthesisSpeed, 0.001f)
-        assertEquals(2.0f, clamped.playbackSpeed, 0.001f)
+        assertEquals(1f, clamped.playbackSpeed, 0.001f)
+        assertEquals(4f, clamped.pcmSpeed, 0.001f)
+        for (step in 15..100) {
+            val requested = step / 20f
+            val speed = SpeechAudio.splitSpeed(requested)
+            assertTrue(speed.synthesisSpeed <= 1.25f && speed.playbackSpeed <= 2f)
+            assertEquals(requested, speed.synthesisSpeed * speed.playbackSpeed * speed.pcmSpeed, 0.0001f)
+        }
     }
 }

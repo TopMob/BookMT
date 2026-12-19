@@ -57,7 +57,10 @@ object SpeechTextNormalizer {
     }
 
     private fun normalizeRussian(input: String): String {
-        var text = GROUPED_NUMBER.replace(input) { it.value.filter(Char::isDigit) }
+        var text = INITIALS.replace(input) {
+            it.groupValues.drop(1).joinToString(" ", postfix = " ") { letter -> LETTER_NAMES[letter] ?: letter }
+        }
+        text = GROUPED_NUMBER.replace(text) { it.value.filter(Char::isDigit) }
         text = POSITIVE_NUMBER.replace(text, "плюс ")
         text = DATE.replace(text) { match ->
             val day = match.groupValues[1].toInt()
@@ -261,6 +264,13 @@ object SpeechTextNormalizer {
     private val STRAY_MARKERS = Regex("""[*†‡§]""")
     private val WHITESPACE = Regex("""[\s\u00a0\u202f]+""")
     private val MULTI_DASH = Regex("""\s*[—–]\s*""")
+    private val INITIALS = Regex("""(?<!\p{L})([А-ЯЁ])\.\s*([А-ЯЁ])\.\s*(?=[А-ЯЁ][а-яё])""")
+    private val LETTER_NAMES = mapOf(
+        "Б" to "бэ", "В" to "вэ", "Г" to "гэ", "Д" to "дэ", "Ж" to "жэ", "З" to "зэ",
+        "Й" to "и краткое", "К" to "ка", "Л" to "эль", "М" to "эм", "Н" to "эн", "П" to "пэ",
+        "Р" to "эр", "С" to "эс", "Т" to "тэ", "Ф" to "эф", "Х" to "ха", "Ц" to "цэ",
+        "Ч" to "че", "Ш" to "ша", "Щ" to "ща",
+    )
 
     private val RU_ROMAN_CONTEXT = Regex("""(?<![А-ЯЁа-яё])(глава|часть|том|книга|век|века|веке|раздел|акт|сцена)\s+([IVXLC]+)\b""", RegexOption.IGNORE_CASE)
     private val RU_PERCENT = Regex("""(\d{1,9})\s*%""")

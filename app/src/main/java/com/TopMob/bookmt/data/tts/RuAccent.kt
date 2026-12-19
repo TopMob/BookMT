@@ -47,6 +47,7 @@ internal class RuAccent(
             if ('+' in word) continue
             val start = prefix.length + match.range.first
             val override = input.bookId?.let { overrides?.lookup(it, word) } ?: overrides?.lookup(null, word)
+                ?: unambiguousForm(window, word, start)
             if (override != null) selected[start] = override
             else if (silero != null && word.length <= MAX_WORD_LENGTH && word.all(::isCyrillic)) {
                 pending[start] = word
@@ -73,6 +74,14 @@ internal class RuAccent(
             Logger.getLogger("BookMT").warning("Using RUAccent after Silero failure: ${failure.javaClass.simpleName}")
             emptyMap()
         }
+    }
+
+    private fun unambiguousForm(text: String, word: String, start: Int): String? = when {
+        word.equals("все", true) && text.take(start).trimEnd().lastOrNull()?.isLetterOrDigit() != true &&
+            PLURAL_SUBJECT.containsMatchIn(text.substring(start + word.length)) -> applyAccentPositions(word, intArrayOf(2))
+        word.equals("плачу", true) && BEHIND.containsMatchIn(text.substring(start + word.length)) ->
+            applyAccentPositions(word, intArrayOf(2))
+        else -> null
     }
 
     private fun contextualForm(text: String, word: String, start: Int): String? {
@@ -148,6 +157,10 @@ internal class RuAccent(
         private val CONTEXT_WORDS = setOf("замок", "плачу", "мука", "дома", "дорога", "воды", "окна",
             "стоит", "атлас", "все", "лесу", "боли", "времени", "свекла")
         private val PAYMENT = Regex("""^\s+за\s+(билет|проезд|покупк|ужин|обед|счёт|счет|квартир|аренд|товар|услуг|заказ)""",
+            RegexOption.IGNORE_CASE)
+        private val BEHIND = Regex("""^\s+за\s+(?:[а-яё]+(?:ой|ей|ым|им)\s+)?(?:дверью|стеной|ширмой|занавеской|углом|окном)(?!\p{L})""",
+            RegexOption.IGNORE_CASE)
+        private val PLURAL_SUBJECT = Regex("""^\s+(?:(?:ещ[её]|уже|вокруг|тут|там|здесь|давно|крепко|вместе)\s+){1,3}(?:не\s+)?[а-яё]+(?:али|яли|ели|или|ули|шли)(?:сь)?(?!\p{L})""",
             RegexOption.IGNORE_CASE)
         private const val MAX_WORD_LENGTH = 58
         private val WORD_PATTERN = Regex("""\+?[A-Za-zА-Яа-яЁё]+(?:\+[A-Za-zА-Яа-яЁё]+)*""")

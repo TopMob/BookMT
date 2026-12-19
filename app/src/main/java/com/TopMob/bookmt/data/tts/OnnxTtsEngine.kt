@@ -9,6 +9,7 @@ import com.TopMob.bookmt.core.common.DispatcherProvider
 import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.domain.tts.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -39,6 +40,9 @@ class OnnxTtsEngine(
     private var track: AudioTrack? = null
     private var trackFramesWritten = 0L
     private var trackPlaybackSpeed = 1f
+    private data class PhraseStart(val frame: Long, val segment: TextSegment, val voiceId: String)
+    private val pendingStarts = ArrayDeque<PhraseStart>()
+    private val positionUpdates = Channel<Unit>(Channel.CONFLATED)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -115,17 +119,25 @@ class OnnxTtsEngine(
                 val activeRenderer = checkNotNull(renderer) { context.getString(R.string.tts_error_not_prepared) }
                 val voices = checkNotNull(assignment)
                 val bookId = state.value.bookId
-                segments.mapNotNull { segment ->
-                    awaitUnpaused()
-                    activeRenderer.render(segment, voices.voiceFor(segment.role), bookId)
-                }.buffer(2).flowOn(dispatchers.default).collect { queued ->
-                    awaitUnpaused()
-                    val current = activeRenderer.current(queued) ?: return@collect
-                    val audio = current.audio
-                    play(audio.samples, audio.sampleRate, current.playbackSpeed, current.segment, current.voice.id)
-                    ensureRunning()
+                coroutineScope {
+                    val tracker = launch { followPlayback() }
+                    try {
+                        segments.mapNotNull { segment ->
+                            awaitUnpaused()
+                            activeRenderer.render(segment, voices.voiceFor(segment.role), bookId)
+                        }.buffer(2).flowOn(dispatchers.default).collect { queued ->
+                            awaitUnpaused()
+                            val current = activeRenderer.current(queued) ?: return@collect
+                            val audio = current.audio
+                            play(audio.samples, audio.sampleRate, current.playbackSpeed, current.segment, current.voice.id)
+                            ensureRunning()
+                        }
+                        drainTrack()
+                    } finally {
+                        tracker.cancel()
+                    }
                 }
-                drainTrack()
+                ensureRunning()
                 mutableState.update { it.copy(status = TtsStatus.IDLE, currentSegment = null) }
             } catch (e: Throwable) {
                 if (e !is CancellationException) {
@@ -136,7 +148,13 @@ class OnnxTtsEngine(
                 throw e
             }
             finally {
-                synchronized(audioLock) { track?.release(); track = null; trackFramesWritten = 0L; trackPlaybackSpeed = 1f }
+                synchronized(audioLock) {
+                    track?.release()
+                    track = null
+                    pendingStarts.clear()
+                    trackFramesWritten = 0L
+                    trackPlaybackSpeed = 1f
+                }
                 if (receiverRegistered) { context.unregisterReceiver(noisyReceiver); receiverRegistered = false }
                 abandonFocus()
                 releaseWhenIdle(30_000)
@@ -152,7 +170,7 @@ class OnnxTtsEngine(
             }
             try { existing?.release() } catch (_: Exception) {}
             val bufferBytes = maxOf(
-                AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT),
+                3 * AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT),
                 sampleRate / 2 * 4
             )
             val newTrack = AudioTrack.Builder().setAudioAttributes(attributes)
@@ -165,8 +183,10 @@ class OnnxTtsEngine(
                 .setBufferSizeInBytes(bufferBytes)
                 .build()
             track = newTrack
+            pendingStarts.clear()
             trackFramesWritten = 0L
             trackPlaybackSpeed = 1f
+            if (Build.VERSION.SDK_INT >= 31) newTrack.setStartThresholdInFrames(1)
             return newTrack
         }
     }
@@ -188,25 +208,19 @@ class OnnxTtsEngine(
                 }
             }
         }
-        // Keep feeding the track while the previous phrase drains. Do not advance the
-        // highlight or persisted position until the head actually reaches this phrase.
-        val firstFrame = synchronized(audioLock) { trackFramesWritten }
-        var published = false
         var written = 0
-        while (written < samples.size || !published) {
+        while (written < samples.size) {
             awaitUnpaused()
             val count = synchronized(audioLock) {
                 if (paused || stopped || track !== output) return@synchronized 0
-                val n = if (written == samples.size) 0 else output.write(samples, written,
+                val n = output.write(samples, written,
                     minOf(4096, samples.size - written), AudioTrack.WRITE_NON_BLOCKING)
-                if (n > 0) trackFramesWritten += n
-                if (!published && trackFramesWritten > firstFrame &&
-                    (output.playbackHeadPosition.toLong() and 0xffffffffL) >= firstFrame) {
-                    published = true
-                    mutableState.update {
-                        it.copy(status = TtsStatus.PLAYING, activeVoiceId = voiceId,
-                            currentSegment = segment, currentOffset = segment.startOffset)
+                if (n > 0) {
+                    if (written == 0) {
+                        pendingStarts.addLast(PhraseStart(trackFramesWritten, segment, voiceId))
+                        positionUpdates.trySend(Unit)
                     }
+                    trackFramesWritten += n
                 }
                 n
             }
@@ -216,14 +230,49 @@ class OnnxTtsEngine(
         }
     }
 
+    private suspend fun followPlayback() {
+        for (update in positionUpdates) {
+            do {
+                awaitUnpaused()
+                val pending = synchronized(audioLock) {
+                    if (!paused && !stopped) track?.let(::publishPosition)
+                    pendingStarts.isNotEmpty()
+                }
+                if (pending) delay(10)
+            } while (pending)
+        }
+    }
+
+    private fun publishPosition(output: AudioTrack): Long {
+        val head = output.playbackHeadPosition.toLong() and 0xffffffffL
+        while (pendingStarts.isNotEmpty() && pendingStarts.first().frame < head) {
+            val phrase = pendingStarts.removeFirst()
+            mutableState.update {
+                it.copy(status = TtsStatus.PLAYING, activeVoiceId = phrase.voiceId,
+                    currentSegment = phrase.segment, currentOffset = phrase.segment.startOffset)
+            }
+        }
+        return head
+    }
+
     /** Drain the streaming buffer once at the end of playback so the last phrase is not clipped. */
     private suspend fun drainTrack() {
         val (output, targetHead) = synchronized(audioLock) { track to trackFramesWritten }
         if (output == null || targetHead <= 0L) return
+        val silence = FloatArray(4096)
+        var padding = synchronized(audioLock) { if (track === output) output.bufferSizeInFrames else 0 }
         while (true) {
             awaitUnpaused()
             val head = synchronized(audioLock) {
-                if (stopped || track !== output) -1L else output.playbackHeadPosition.toLong() and 0xffffffffL
+                if (stopped || track !== output) return@synchronized -1L
+                if (paused) return@synchronized 0L
+                val played = publishPosition(output)
+                if (played < targetHead && padding > 0) {
+                    val count = output.write(silence, 0, minOf(padding, silence.size), AudioTrack.WRITE_NON_BLOCKING)
+                    check(count >= 0) { context.getString(R.string.tts_error_playback, count) }
+                    padding -= count
+                }
+                played
             }
             if (head < 0L || head >= targetHead) break
             delay(15)

@@ -62,7 +62,7 @@ be interrupted, explicit preview action pauses it and states “Книга на 
 return leaves book paused until Resume. Preview does not change book positions or
 mark paragraphs listened. No hidden repeat loop.
 
-Speed: 0.75–1.50×, 0.05 steps, visible current value and minus/plus. Pauses retain
+Speed ranges from 0.75× to 5× in steps of 0.05×, with a visible current value and minus/plus. Pauses retain
 existing ranges: sentence 0–1000ms step 50, paragraph 0–1500ms step 50. Show friendly
 units (“0,55 с”) and small “Послушать пример” preview. Existing defaults 220/550ms
 remain valid even off step grid; no forced rounding on upgrade. Sentence and

@@ -40,7 +40,7 @@ internal class SileroStress(
             if (isCancelled()) throw CancellationException("Read aloud stopped")
             val word = source.lowercase()
             if (RuAccent.countRussianVowels(word) == 0) continue
-            if (word == "то" && window.getOrNull(start - 1) == '-') {
+            if ((word == "то" || word == "ка" || word == "таки") && window.getOrNull(start - 1) == '-') {
                 result[start] = source
                 continue
             }
