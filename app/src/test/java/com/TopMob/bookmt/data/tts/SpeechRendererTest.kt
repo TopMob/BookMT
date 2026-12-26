@@ -4,6 +4,9 @@ import com.TopMob.bookmt.domain.model.SpeakerRole
 import com.TopMob.bookmt.domain.model.TextSegment
 import com.TopMob.bookmt.domain.model.VoiceProfile
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -19,6 +22,31 @@ class SpeechRendererTest {
         BinaryStringMap(ByteBuffer.wrap("BMTM\u0000\u0000\u0000\u0000".toByteArray())),
         overrides = rules,
     )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test fun shortOpeningWaitsOnlyForNeededAudioAndKeepsEveryPhrase() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        suspend fun play(firstMs: Int, nextAtMs: Long?, speed: Float = 1f): List<Pair<Int, Long>> {
+            val start = testScheduler.currentTime
+            val observed = mutableListOf<Pair<Int, Long>>()
+            val first = RenderedSpeech(segment, voice, 1, SynthesizedAudio(FloatArray(firstMs), 1000), speed, 0)
+            flow {
+                emit(first)
+                if (nextAtMs != null) {
+                    delay(nextAtMs)
+                    emit(first.copy(segment = segment.copy(startOffset = 130)))
+                }
+            }.bufferForPlayback(dispatcher).collect {
+                observed += it.segment.startOffset to (testScheduler.currentTime - start)
+            }
+            return observed
+        }
+        assertEquals(listOf(120 to 0L), play(500, null))
+        assertEquals(listOf(120 to 400L, 130 to 400L), play(900, 400))
+        assertEquals(listOf(120 to 1500L, 130 to 2600L), play(900, 2600))
+        assertEquals(listOf(120 to 0L, 130 to 2000L), play(4000, 2000))
+        assertEquals(listOf(120 to 1000L, 130 to 2000L), play(4000, 2000, 2f))
+    }
 
     @Test fun contextChangesOnlyTargetPronunciationAndCacheEntry() = runTest {
         val session = RecordingSession(accent())

@@ -9,6 +9,7 @@ import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.domain.repository.BookRepository
 import com.TopMob.bookmt.domain.repository.ReaderSettingsRepository
 import com.TopMob.bookmt.domain.tts.TtsPlaybackState
+import com.TopMob.bookmt.domain.tts.TtsStatus
 import com.TopMob.bookmt.domain.usecase.*
 import com.TopMob.bookmt.presentation.navigation.Screen
 import com.TopMob.bookmt.util.TestDispatcherProvider
@@ -274,6 +275,34 @@ class ReaderViewModelTest {
         runCurrent()
         assertEquals(ReaderSearchStatus.LIMITED, vm.uiState.value.searchStatus)
         assertEquals(1000, vm.uiState.value.searchResults.size)
+    }
+
+    @Test fun `pause and resume target the current book while its voice is still loading`() = runTest(dispatcher) {
+        val playback = MutableStateFlow(TtsPlaybackState())
+        every { tts.state } returns playback
+        every { settings.settings } returns MutableStateFlow(ReaderSettings(ttsLicenseAccepted = true))
+        coEvery { tts.prepare(any(), 1L) } coAnswers {
+            playback.value = TtsPlaybackState(status = TtsStatus.PREPARING, sessionId = 7, bookId = 1)
+            kotlinx.coroutines.awaitCancellation()
+        }
+        val vm = reader()
+        runCurrent()
+        vm.onPlayTts()
+        runCurrent()
+        assertEquals(TtsStatus.PREPARING, vm.uiState.value.tts.status)
+        vm.onPauseTts()
+        playback.value = playback.value.copy(status = TtsStatus.PAUSED)
+        runCurrent()
+        vm.onResumeTts()
+        playback.value = TtsPlaybackState(status = TtsStatus.PREPARING, sessionId = 8, bookId = 2)
+        runCurrent()
+        vm.onPauseTts()
+        vm.onResumeTts()
+        vm.onStopTts()
+        runCurrent()
+        verify(exactly = 1) { tts.pause() }
+        verify(exactly = 1) { tts.resume() }
+        verify(exactly = 0) { tts.stop() }
     }
 
     @Test fun `active speech updates reading position and persists it on exit`() = runTest(dispatcher) {

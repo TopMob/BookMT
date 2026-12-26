@@ -7,10 +7,14 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.TopMob.bookmt.data.tts.DefaultVoices
 import com.TopMob.bookmt.data.tts.OnnxTtsEngine
 import com.TopMob.bookmt.data.tts.SpeechTextNormalizer
+import com.TopMob.bookmt.domain.model.BookContent
+import com.TopMob.bookmt.domain.model.Chapter
 import com.TopMob.bookmt.domain.model.SpeakerRole
+import com.TopMob.bookmt.domain.model.TableOfContents
 import com.TopMob.bookmt.domain.model.TextSegment
 import com.TopMob.bookmt.domain.tts.TtsEngine
 import com.TopMob.bookmt.domain.tts.TtsStatus
+import com.TopMob.bookmt.domain.usecase.ReadAloudUseCase
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -95,6 +99,54 @@ class OfflineTtsTest {
                     }
                     assertEquals(TtsStatus.IDLE, engine.state.value.status)
                     assertEquals(14, engine.state.value.currentOffset)
+                } finally { engine.release() }
+            }
+        }
+    }
+
+    @Test fun pausedNarrationContinuesAcrossChaptersInBackground() {
+        val first = "На пристани зажглись огни.\nРека затихла.\n"
+        val second = "Взошла луна.\nВдали показался берег."
+        val book = BookContent("Test", null, listOf(
+            Chapter(0, "One", first, 0),
+            Chapter(1, "Two", second, first.length),
+        ), TableOfContents.EMPTY)
+        val expected = listOf(0, first.indexOf("Река"), first.length, first.length + second.indexOf("Вдали"))
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            val engine = EntryPointAccessors.fromApplication(context, DebugTtsEntryPoint::class.java).ttsEngine()
+            val reader = ReadAloudUseCase(engine)
+            runBlocking {
+                try {
+                    reader.prepare(DefaultVoices.assignment)
+                    val session = engine.state.value.sessionId
+                    val offsets = mutableListOf<Int>()
+                    val observer = launch(start = CoroutineStart.UNDISPATCHED) {
+                        engine.state.collect { state ->
+                            assertEquals(session, state.sessionId)
+                            if (state.status == TtsStatus.PLAYING && offsets.lastOrNull() != state.currentOffset) {
+                                offsets += state.currentOffset
+                            }
+                        }
+                    }
+                    val playback = launch(Dispatchers.Default) { reader.start(book, 0, 220, 550) }
+                    awaitPlayback(engine)
+                    engine.pause()
+                    val paused = engine.state.value
+                    assertEquals(TtsStatus.PAUSED, paused.status)
+                    assertEquals(0, paused.currentOffset)
+                    activity.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+                    delay(3000)
+                    assertEquals(paused, engine.state.value)
+                    engine.resume()
+                    withTimeout(90_000) {
+                        engine.state.first { it.currentOffset >= first.length || !it.status.isActive }
+                        activity.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+                        playback.join()
+                    }
+                    observer.cancelAndJoin()
+                    assertEquals(expected, offsets)
+                    assertEquals(TtsStatus.IDLE, engine.state.value.status)
+                    assertEquals(expected.last(), engine.state.value.currentOffset)
                 } finally { engine.release() }
             }
         }

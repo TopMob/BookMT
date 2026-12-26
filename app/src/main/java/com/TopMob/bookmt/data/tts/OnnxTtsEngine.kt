@@ -123,7 +123,7 @@ class OnnxTtsEngine(
                     val tracker = launch { followPlayback() }
                     try {
                         val narration = activeRenderer.narrate(segments, voices, bookId, ::awaitUnpaused)
-                        narration.buffer(2).flowOn(dispatchers.default).collect { queued ->
+                        narration.bufferForPlayback(dispatchers.default).collect { queued ->
                             awaitUnpaused()
                             val current = activeRenderer.current(queued) ?: return@collect
                             val audio = current.audio
@@ -364,6 +364,26 @@ class OnnxTtsEngine(
         fun createBundledSession(context: Context): TtsSynthesisSession =
             BundledTeraTtsBackend().createSession(context)
     }
+}
+
+private const val STARTUP_COVERAGE_MS = 3000L
+private const val MAX_STARTUP_WAIT_MS = 1500L
+
+internal fun Flow<RenderedSpeech>.bufferForPlayback(dispatcher: CoroutineDispatcher): Flow<RenderedSpeech> = flow {
+    val nextReady = CompletableDeferred<Unit>()
+    this@bufferForPlayback.withIndex()
+        .onEach { if (it.index == 1) nextReady.complete(Unit) }
+        .onCompletion { nextReady.complete(Unit) }
+        .buffer(2)
+        .flowOn(dispatcher)
+        .collect { (index, speech) ->
+            if (index == 0 && !nextReady.isCompleted) {
+                val durationMs = (speech.audio.samples.size * 1000.0 / speech.audio.sampleRate / speech.playbackSpeed).toLong()
+                val waitMs = (STARTUP_COVERAGE_MS - durationMs).coerceAtMost(MAX_STARTUP_WAIT_MS)
+                if (waitMs > 0) withTimeoutOrNull(waitMs) { nextReady.await() }
+            }
+            emit(speech)
+        }
 }
 
 data class SpeechClause(

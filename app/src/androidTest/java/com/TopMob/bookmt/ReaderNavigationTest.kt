@@ -217,6 +217,37 @@ class ReaderNavigationTest {
         compose.waitUntil(30_000) { reportedTotal.get() > 0 }
     }
 
+    @Test fun pagedReaderFollowsSpeechBeyondTheInitialChapters() = checkSpeechNavigation(ReadingMode.PAGED)
+    @Test fun scrollingReaderFollowsSpeechBeyondTheInitialChapters() = checkSpeechNavigation(ReadingMode.SCROLL)
+
+    private fun checkSpeechNavigation(mode: ReadingMode) {
+        val texts = List(4) { chapter ->
+            (0..40).joinToString("\n") { "C${chapter}L$it. Reading aloud." }
+        }
+        val chapters = texts.mapIndexed { index, text -> Chapter(index, "", text, index * text.length) }
+        val book = BookContent("Test", null, chapters, TableOfContents.EMPTY)
+        val phrase = mutableStateOf<TextSegment?>(null)
+        compose.setContent {
+            val current = phrase.value
+            ReaderContent(book, TextStyle(fontSize = 18.sp), ReaderColors.forTheme(ReaderTheme.DAY),
+                mode, 16, 16, current?.startOffset ?: 0, 0, {}, { _, _ -> }, {}, {},
+                Modifier.size(320.dp, 360.dp), prioritizeAudio = true, spokenSegment = current)
+        }
+        fun follow(chapter: Int, line: Int) {
+            val marker = "C${chapter}L$line."
+            val target = chapters[chapter].startOffset + texts[chapter].indexOf(marker)
+            compose.runOnIdle { phrase.value = TextSegment(marker, SpeakerRole.NARRATOR, target) }
+            compose.waitUntil(15_000) {
+                compose.onNode(hasText(marker, substring = true)).isDisplayed()
+            }
+        }
+        follow(0, 0)
+        follow(0, 24)
+        follow(1, 0)
+        follow(2, 0)
+        follow(3, 0)
+    }
+
     @Test fun structuredFormattingAndSpokenPhraseAreVisibleTogether() {
         val text = "Первое предложение. Второе предложение."
         val offset = text.indexOf("Второе")

@@ -71,6 +71,7 @@ class ReaderViewModel @Inject constructor(
     private var readingPosition = 0
     private var lastListeningPosition = -1
     private var speechSession = -1L
+    private var preparingAfterSession: Long? = null
     private var hasLoaded = false
     private val settingsReady = CompletableDeferred<Unit>()
     private var checkpointOnViewportUpdate = false
@@ -111,6 +112,13 @@ class ReaderViewModel @Inject constructor(
             if (ttsState.bookId != null && ttsState.bookId != bookId) {
                 _uiState.update { it.copy(tts = com.TopMob.bookmt.domain.tts.TtsPlaybackState()) }
                 return@collect
+            }
+            val previousSession = preparingAfterSession
+            if (previousSession != null && ttsState.sessionId != previousSession &&
+                ttsState.bookId == bookId && ttsState.status.isActive && ttsJob?.isActive == true
+            ) {
+                speechSession = ttsState.sessionId
+                preparingAfterSession = null
             }
             _uiState.update { current ->
                 // Keep the on-screen position synced to the spoken text while playing.
@@ -445,7 +453,9 @@ class ReaderViewModel @Inject constructor(
                     }
                     else -> visibleOffset
                 }
+                preparingAfterSession = readAloud.state.value.sessionId
                 readAloud.prepare(ttsModelRegistry.voicesForSettings(settings), bookId)
+                preparingAfterSession = null
                 speechSession = readAloud.state.value.sessionId
                 if (startPaused) readAloud.pause()
                 readAloud.start(
@@ -460,6 +470,7 @@ class ReaderViewModel @Inject constructor(
             } catch (e: Exception) {
                 _uiState.update { it.copy(errorMessage = e.message ?: "Read aloud is unavailable") }
             } finally {
+                preparingAfterSession = null
                 if (speechSession == readAloud.state.value.sessionId && readAloud.state.value.status.isActive) readAloud.release()
             }
         }
