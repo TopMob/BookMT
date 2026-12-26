@@ -23,6 +23,7 @@ import com.TopMob.bookmt.domain.model.BookmarkType
 import com.TopMob.bookmt.domain.repository.BookRepository
 import com.TopMob.bookmt.domain.usecase.ManageBookmarksUseCase
 import com.TopMob.bookmt.presentation.navigation.Screen
+import com.TopMob.bookmt.presentation.reader.ReaderSearchStatus
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
@@ -52,9 +53,8 @@ data class PdfReaderState(
     val wrongPassword: Boolean = false,
     val toc: List<PdfTocEntry> = emptyList(),
     val searchQuery: String = "",
-    val searchBusy: Boolean = false,
+    val searchStatus: ReaderSearchStatus = ReaderSearchStatus.IDLE,
     val searchResults: List<PdfSearchResult> = emptyList(),
-    val searchLimited: Boolean = false,
     val pageText: String? = null,
     val loadingPageText: Boolean = false,
     val nightMode: Boolean = false,
@@ -305,18 +305,20 @@ class PdfReaderViewModel @Inject constructor(
     }
 
     fun onSearchQueryChange(query: String) {
-        mutable.update { it.copy(searchQuery = query) }
         searchJob?.cancel()
         val trimmed = query.trim()
-        if (trimmed.length < 2) {
-            mutable.update { it.copy(searchBusy = false, searchResults = emptyList(), searchLimited = false) }
-            return
+        val pageCount = mutable.value.count
+        val canSearch = trimmed.length >= 2 && pageCount > 0
+        mutable.update {
+            it.copy(
+                searchQuery = query,
+                searchStatus = if (canSearch) ReaderSearchStatus.SEARCHING else ReaderSearchStatus.IDLE,
+                searchResults = emptyList(),
+            )
         }
+        if (!canSearch) return
         searchJob = viewModelScope.launch {
             delay(250L)
-            val pageCount = mutable.value.count
-            if (pageCount <= 0) return@launch
-            mutable.update { it.copy(searchBusy = true) }
             try {
                 val results = withContext(dispatchers.io) {
                     PdfDocumentHelper.searchPages(
@@ -333,30 +335,21 @@ class PdfReaderViewModel @Inject constructor(
                 }
                 mutable.update {
                     it.copy(
-                        searchBusy = false,
                         searchResults = results,
-                        searchLimited = results.size >= PdfDocumentHelper.MAX_SEARCH_RESULTS,
+                        searchStatus = if (results.size >= PdfDocumentHelper.MAX_SEARCH_RESULTS) {
+                            ReaderSearchStatus.LIMITED
+                        } else ReaderSearchStatus.COMPLETE,
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                mutable.update { it.copy(searchBusy = false, searchResults = emptyList(), searchLimited = false) }
+                mutable.update { it.copy(searchStatus = ReaderSearchStatus.FAILED) }
             }
         }
     }
 
-    fun clearSearch() {
-        searchJob?.cancel()
-        mutable.update {
-            it.copy(
-                searchQuery = "",
-                searchBusy = false,
-                searchResults = emptyList(),
-                searchLimited = false,
-            )
-        }
-    }
+    fun clearSearch() = onSearchQueryChange("")
 
     fun loadCurrentPageText() {
         val targetPage = mutable.value.page

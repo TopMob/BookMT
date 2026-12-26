@@ -12,7 +12,11 @@
     <string name="reader_auto_interval">Automatic page turn: every %1$d seconds</string>
     <string name="reader_import_font">Import TTF / OTF font</string>
     <string name="reader_reset_font">Use built-in font</string>
+    <string name="reader_opening">Opening book…</string>
+    <string name="reader_preparing_page">Preparing page…</string>
     <string name="reader_search_book">Search in book</string>
+    <string name="reader_searching">Searching the book…</string>
+    <string name="reader_search_empty">No matches found</string>
     <string name="reader_search_count">Matches: %1$d</string>
     <string name="reader_search_limited">First %1$d matches. Refine the query.</string>
     <string name="reader_go_to_page">Go to page</string>
@@ -72,6 +76,5 @@
     <string name="pdf_no_text_layer">This page has no selectable text layer (scanned image).</string>
     <string name="pdf_copy_page_text">Copy text</string>
     <string name="pdf_save_note">Save note</string>
-    <string name="pdf_search_empty">No matches found</string>
     <string name="pdf_page_short">p. %1$d</string>
 </resources>

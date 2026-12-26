@@ -325,17 +325,29 @@ class ReaderViewModel @Inject constructor(
     fun onSearchChange(query: String) {
         searchJob?.cancel()
         val boundedQuery = query.take(512)
-        _uiState.update { it.copy(searchQuery = boundedQuery, searchBusy = boundedQuery.isNotBlank(), searchResults = emptyList(), searchLimited = false) }
-        val content = _uiState.value.content ?: return
+        val content = _uiState.value.content?.takeIf { boundedQuery.isNotBlank() }
+        _uiState.update {
+            it.copy(
+                searchQuery = boundedQuery,
+                searchStatus = if (content != null) ReaderSearchStatus.SEARCHING else ReaderSearchStatus.IDLE,
+                searchResults = emptyList(),
+            )
+        }
+        if (content == null) return
         searchJob = viewModelScope.launch {
             delay(250)
             try {
-                val results = kotlinx.coroutines.withContext(dispatchers.default) { BookTextSearch.find(content, boundedQuery, 1001) }
-                _uiState.update { it.copy(searchResults = results.take(1000), searchBusy = false, searchLimited = results.size > 1000) }
+                val results = withContext(dispatchers.default) { BookTextSearch.find(content, boundedQuery, 1001) }
+                _uiState.update {
+                    it.copy(
+                        searchResults = results.take(1000),
+                        searchStatus = if (results.size > 1000) ReaderSearchStatus.LIMITED else ReaderSearchStatus.COMPLETE,
+                    )
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                _uiState.update { it.copy(searchBusy = false, errorMessage = error.message ?: "Failed to search book content") }
+                _uiState.update { it.copy(searchStatus = ReaderSearchStatus.FAILED, errorMessage = error.message ?: "Failed to search book content") }
             }
         }
     }

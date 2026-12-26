@@ -10,6 +10,8 @@ import com.TopMob.bookmt.domain.tts.TtsPlaybackState
 /** Which transient overlay (if any) is currently shown over the reading surface. */
 enum class ReaderOverlay { NONE, SETTINGS, NOTES, TABLE_OF_CONTENTS, SEARCH, GO_TO }
 
+enum class ReaderSearchStatus { IDLE, SEARCHING, COMPLETE, LIMITED, FAILED }
+
 @Immutable
 data class ReaderUiState(
     val isLoading: Boolean = true,
@@ -30,8 +32,7 @@ data class ReaderUiState(
     val errorMessage: String? = null,
     val searchQuery: String = "",
     val searchResults: List<BookSearchResult> = emptyList(),
-    val searchBusy: Boolean = false,
-    val searchLimited: Boolean = false,
+    val searchStatus: ReaderSearchStatus = ReaderSearchStatus.IDLE,
     val canReturn: Boolean = false,
     val autoPaging: Boolean = false,
 ) {

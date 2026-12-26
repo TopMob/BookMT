@@ -22,13 +22,13 @@ import kotlinx.coroutines.delay
 /** T04: no flashing spinner for short operations, and no perpetual loop in reduced-motion mode. */
 @Composable
 fun ComfortLoadingIndicator(modifier: Modifier = Modifier, label: String = stringResource(R.string.comfort_loading),
-    compact: Boolean = false) {
+    compact: Boolean = false, showLabelImmediately: Boolean = false) {
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(150); show = true }
     val motion = LocalComfortMotion.current
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (show) {
-            if (motion.systemEnabled && motion.mode == MotionMode.SYSTEM) {
+        if (show || showLabelImmediately) {
+            if (show && motion.systemEnabled && motion.mode == MotionMode.SYSTEM) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     CircularProgressIndicator(Modifier.size(if (compact) 18.dp else 32.dp),
                         strokeWidth = if (compact) 2.dp else 3.dp)

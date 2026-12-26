@@ -58,6 +58,7 @@ import com.TopMob.bookmt.presentation.reader.components.TtsSleepTimerButton
 import com.TopMob.bookmt.presentation.reader.components.ReaderSideDrawer
 import com.TopMob.bookmt.presentation.reader.components.ReaderTopBar
 import com.TopMob.bookmt.presentation.reader.components.ReaderContent
+import com.TopMob.bookmt.presentation.reader.components.ReaderLoading
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -75,7 +76,7 @@ fun ReaderScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     if (!state.settingsLoaded) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
+        ReaderLoading(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background))
         return
     }
     val theme = state.settings.resolvedTheme(androidx.compose.foundation.isSystemInDarkTheme())
@@ -570,9 +571,7 @@ private fun ReaderSurface(
         colors.text,
     ) { s.toTextStyle(colors.text, preferRussianLocale) }
     when {
-        state.isLoading -> Box(Modifier.fillMaxSize()) {
-            com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))
-        }
+        state.isLoading -> ReaderLoading(Modifier.fillMaxSize())
 
         content == null -> Box(Modifier.fillMaxSize()) {
             com.TopMob.bookmt.presentation.components.ComfortErrorState(

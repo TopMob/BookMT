@@ -31,6 +31,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.domain.model.*
+import com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator
 import com.TopMob.bookmt.presentation.reader.*
 import com.TopMob.bookmt.presentation.theme.ReaderColors
 import kotlinx.coroutines.*
@@ -44,6 +45,11 @@ private data class ScrollPositionState(
     val offsetY: Int,
     val isScrolling: Boolean,
 )
+
+@Composable
+internal fun ReaderLoading(modifier: Modifier = Modifier, label: String = stringResource(R.string.reader_opening)) {
+    ComfortLoadingIndicator(modifier, label = label, showLabelImmediately = true)
+}
 
 /** Show the requested block first, then finish a reusable index of page boundaries in the background. */
 @Composable
@@ -165,7 +171,10 @@ fun ReaderContent(
                 onAction = onRebuildCache, modifier = Modifier.align(Alignment.Center))
             return@BoxWithConstraints
         }
-        if (pages.isEmpty()) { com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center)); return@BoxWithConstraints }
+        if (pages.isEmpty()) {
+            ReaderLoading(Modifier.align(Alignment.Center), stringResource(R.string.reader_preparing_page))
+            return@BoxWithConstraints
+        }
         // Event collectors from the previous composition must keep using the
         // same boundaries as their list indices until that composition is replaced.
         val displayedPages = pages
@@ -186,7 +195,6 @@ fun ReaderContent(
             val ready = restoredVersion == navigationVersion && restoredPages === displayedPages
             val startUnchanged = displayedPages.firstOrNull()?.startOffset == restoredPages?.firstOrNull()?.startOffset
             val showSurface = ready || (restoredVersion == navigationVersion && startUnchanged)
-            val showSpinner = !ready && restoredVersion != navigationVersion
 
             // Freeze the requested offset and page list together. Both may change while
             // disk-backed text is loading or the background page index expands.
@@ -435,7 +443,9 @@ fun ReaderContent(
                         colors.ttsHighlight, onPageLayout)
                 }
             }
-            if (showSpinner) com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator(Modifier.align(Alignment.Center))
+            if (!showSurface) {
+                ReaderLoading(Modifier.align(Alignment.Center), stringResource(R.string.reader_preparing_page))
+            }
         }
     }
     link?.let { target ->

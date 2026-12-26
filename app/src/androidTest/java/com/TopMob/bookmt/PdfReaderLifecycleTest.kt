@@ -18,6 +18,7 @@ import com.TopMob.bookmt.domain.model.BookFormat
 import com.TopMob.bookmt.domain.repository.BookRepository
 import com.TopMob.bookmt.domain.usecase.ManageBookmarksUseCase
 import com.TopMob.bookmt.presentation.navigation.Screen
+import com.TopMob.bookmt.presentation.reader.ReaderSearchStatus
 import com.TopMob.bookmt.presentation.reader.pdf.PdfReaderViewModel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
@@ -27,6 +28,21 @@ import java.io.File
 import java.io.IOException
 
 class PdfReaderLifecycleTest {
+    @Test fun searchIsBusyFromTheFirstValidQueryUntilCompletion() = runBlocking {
+        withReader({}) { model ->
+            withTimeout(30_000) { model.state.first { it.bitmap != null } }
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                model.onSearchQueryChange("a")
+                assertEquals(ReaderSearchStatus.IDLE, model.state.value.searchStatus)
+                model.onSearchQueryChange("ab")
+                assertEquals(ReaderSearchStatus.SEARCHING, model.state.value.searchStatus)
+            }
+            val result = withTimeout(30_000) { model.state.first { it.searchStatus != ReaderSearchStatus.SEARCHING } }
+            assertEquals(ReaderSearchStatus.COMPLETE, result.searchStatus)
+            assertTrue(result.searchResults.isEmpty())
+        }
+    }
+
     @Test fun progressWriteFailureAndNavigationKeepPublishedImagesUsable() = runBlocking {
         withReader({ throw IOException("Cannot save progress") }) { model ->
             val first = withTimeout(30_000) { model.state.first { it.bitmap != null && it.error != null } }.bitmap!!

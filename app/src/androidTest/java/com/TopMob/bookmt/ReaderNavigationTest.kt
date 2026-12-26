@@ -14,10 +14,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.test.platform.app.InstrumentationRegistry
 import com.TopMob.bookmt.domain.model.*
 import com.TopMob.bookmt.presentation.reader.components.ReaderContent
+import com.TopMob.bookmt.presentation.reader.components.ReaderLoading
 import com.TopMob.bookmt.presentation.reader.components.ReaderPageText
+import com.TopMob.bookmt.presentation.reader.components.ReaderSearchFeedback
 import com.TopMob.bookmt.presentation.reader.ReaderPage
+import com.TopMob.bookmt.presentation.reader.ReaderSearchStatus
 import com.TopMob.bookmt.presentation.theme.ReaderColors
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
@@ -27,6 +31,29 @@ import org.junit.Test
 class ReaderNavigationTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun openingLabelIsVisibleBeforeTheSpinnerDelay() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ReaderLoading() }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText(context.getString(R.string.reader_opening)).assertIsDisplayed()
+    }
+
+    @Test fun emptySearchMessageOnlyAppearsAfterCompletion() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val status = mutableStateOf(ReaderSearchStatus.IDLE)
+        compose.setContent { ReaderSearchFeedback(status.value, 0) }
+        val empty = compose.onNodeWithText(context.getString(R.string.reader_search_empty))
+        val searching = compose.onNodeWithText(context.getString(R.string.reader_searching))
+        empty.assertDoesNotExist()
+        compose.runOnIdle { status.value = ReaderSearchStatus.SEARCHING }
+        searching.assertIsDisplayed()
+        empty.assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.reader_search_count, 0)).assertDoesNotExist()
+        compose.runOnIdle { status.value = ReaderSearchStatus.COMPLETE }
+        searching.assertDoesNotExist()
+        empty.assertIsDisplayed()
+    }
 
     @Test fun pageButtonsStartAtFirstLineThatWasNotFullyVisible() = checkPageButtonGeometry(18)
     @Test fun volumePagingUsesWholeReadableScreenWithLargeText() = checkPageButtonGeometry(29)

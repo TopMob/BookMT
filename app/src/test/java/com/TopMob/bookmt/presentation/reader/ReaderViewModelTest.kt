@@ -67,9 +67,12 @@ class ReaderViewModelTest {
         val vm = reader()
         runCurrent()
         assertTrue(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.settingsLoaded)
         assertNull(vm.uiState.value.content)
         preferences.emit(ReaderSettings(fontSizeSp = 24f))
         runCurrent()
+        assertTrue(vm.uiState.value.settingsLoaded)
+        assertFalse(vm.uiState.value.isLoading)
         assertEquals(24f, vm.uiState.value.settings.fontSizeSp)
         assertEquals(content, vm.uiState.value.content)
     }
@@ -218,6 +221,33 @@ class ReaderViewModelTest {
         assertEquals(2345, vm.uiState.value.currentOffset)
     }
 
+    @Test fun `search reports only completed results and cancels superseded queries`() = runTest(dispatcher) {
+        val vm = reader()
+        runCurrent()
+        assertEquals(ReaderSearchStatus.IDLE, vm.uiState.value.searchStatus)
+        vm.onSearchChange("x".repeat(10))
+        assertEquals(ReaderSearchStatus.SEARCHING, vm.uiState.value.searchStatus)
+        advanceTimeBy(251)
+        assertEquals(ReaderSearchStatus.COMPLETE, vm.uiState.value.searchStatus)
+        assertEquals(500, vm.uiState.value.searchResults.size)
+
+        vm.onSearchChange("x")
+        assertTrue(vm.uiState.value.searchResults.isEmpty())
+        advanceTimeBy(100)
+        vm.onSearchChange("missing")
+        advanceTimeBy(200)
+        assertEquals(ReaderSearchStatus.SEARCHING, vm.uiState.value.searchStatus)
+        advanceTimeBy(51)
+        assertEquals(ReaderSearchStatus.COMPLETE, vm.uiState.value.searchStatus)
+        assertTrue(vm.uiState.value.searchResults.isEmpty())
+
+        vm.onSearchChange("x")
+        vm.onSearchChange("  ")
+        advanceTimeBy(300)
+        assertEquals(ReaderSearchStatus.IDLE, vm.uiState.value.searchStatus)
+        assertTrue(vm.uiState.value.searchResults.isEmpty())
+    }
+
     @Test fun `search read failure is reported and another search can recover`() = runTest(dispatcher) {
         var broken = false
         val chapters = object : AbstractList<Chapter>(), ChapterCollection {
@@ -235,15 +265,15 @@ class ReaderViewModelTest {
         vm.onSearchChange("x")
         advanceTimeBy(300)
         runCurrent()
-        assertFalse(vm.uiState.value.searchBusy)
+        assertEquals(ReaderSearchStatus.FAILED, vm.uiState.value.searchStatus)
         assertEquals("Damaged reading cache", vm.uiState.value.errorMessage)
         assertTrue(vm.uiState.value.searchResults.isEmpty())
         broken = false
         vm.onSearchChange("xxx")
         advanceTimeBy(300)
         runCurrent()
-        assertFalse(vm.uiState.value.searchBusy)
-        assertTrue(vm.uiState.value.searchResults.isNotEmpty())
+        assertEquals(ReaderSearchStatus.LIMITED, vm.uiState.value.searchStatus)
+        assertEquals(1000, vm.uiState.value.searchResults.size)
     }
 
     @Test fun `active speech updates reading position and persists it on exit`() = runTest(dispatcher) {

@@ -20,6 +20,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.KeyboardType
@@ -28,8 +31,30 @@ import androidx.compose.ui.unit.dp
 import com.TopMob.bookmt.R
 import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.presentation.reader.*
+import com.TopMob.bookmt.presentation.theme.LocalComfortMotion
 
 data class ReaderSelection(val page: ReaderPage, val range: TextRange)
+
+@Composable
+internal fun ReaderSearchFeedback(status: ReaderSearchStatus, count: Int) {
+    val message = when (status) {
+        ReaderSearchStatus.IDLE -> return
+        ReaderSearchStatus.SEARCHING -> stringResource(R.string.reader_searching)
+        ReaderSearchStatus.FAILED -> stringResource(R.string.reader_search_error)
+        ReaderSearchStatus.LIMITED -> stringResource(R.string.reader_search_limited, count)
+        ReaderSearchStatus.COMPLETE -> if (count == 0) stringResource(R.string.reader_search_empty)
+            else stringResource(R.string.reader_search_count, count)
+    }
+    if (status == ReaderSearchStatus.SEARCHING && LocalComfortMotion.current.spatial) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+    }
+    Text(
+        text = message,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (status == ReaderSearchStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
 
 @Composable
 fun ReaderToolDialogs(state: ReaderUiState, viewModel: ReaderViewModel, onGoToPage: (Int) -> Unit) {
@@ -53,8 +78,7 @@ fun ReaderToolDialogs(state: ReaderUiState, viewModel: ReaderViewModel, onGoToPa
                         }
                     } else null,
                 )
-                if (state.searchBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text(stringResource(if (state.searchLimited) R.string.reader_search_limited else R.string.reader_search_count, state.searchResults.size))
+                ReaderSearchFeedback(state.searchStatus, state.searchResults.size)
                 LazyColumn(Modifier.heightIn(max = 360.dp)) {
                     items(state.searchResults, key = { it.offset }) { match ->
                         Column(Modifier.fillMaxWidth().clickable {

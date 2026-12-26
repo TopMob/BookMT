@@ -57,6 +57,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.TopMob.bookmt.R
+import com.TopMob.bookmt.presentation.reader.components.ReaderLoading
 import com.TopMob.bookmt.presentation.components.MarkDialogRequest
 import com.TopMob.bookmt.domain.model.BookmarkType
 import kotlin.math.roundToInt
@@ -223,7 +224,10 @@ fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewMode
                         .graphicsLayer { scaleX = scale; scaleY = scale; translationX = pan.x; translationY = pan.y },
                 )
             }
-            if (state.loading) com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator()
+            if (state.loading) {
+                if (state.bitmap == null) ReaderLoading()
+                else com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator()
+            }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(24.dp)) }
         }
     }
@@ -248,9 +252,8 @@ fun PdfReaderScreen(onBack: () -> Unit, model: PdfReaderViewModel = hiltViewMode
     if (showSearch) {
         PdfSearchDialog(
             query = state.searchQuery,
-            busy = state.searchBusy,
+            status = state.searchStatus,
             results = state.searchResults,
-            limited = state.searchLimited,
             onQueryChange = model::onSearchQueryChange,
             onClear = model::clearSearch,
             onSelectPage = model::goTo,

@@ -12,7 +12,11 @@
     <string name="reader_auto_interval">Автоперелистывание: каждые %1$d сек.</string>
     <string name="reader_import_font">Загрузить шрифт TTF / OTF</string>
     <string name="reader_reset_font">Использовать встроенный шрифт</string>
+    <string name="reader_opening">Открываем книгу…</string>
+    <string name="reader_preparing_page">Готовим страницу…</string>
     <string name="reader_search_book">Поиск в книге</string>
+    <string name="reader_searching">Идёт поиск по книге…</string>
+    <string name="reader_search_empty">Ничего не найдено</string>
     <string name="reader_search_count">Совпадений: %1$d</string>
     <string name="reader_search_limited">Первые %1$d совпадений. Уточните запрос.</string>
     <string name="reader_go_to_page">Перейти к странице</string>
@@ -72,6 +76,5 @@
     <string name="pdf_no_text_layer">На этой странице нет текстового слоя (возможно, это скан).</string>
     <string name="pdf_copy_page_text">Копировать текст</string>
     <string name="pdf_save_note">Сохранить заметку</string>
-    <string name="pdf_search_empty">Ничего не найдено</string>
     <string name="pdf_page_short">стр. %1$d</string>
 </resources>

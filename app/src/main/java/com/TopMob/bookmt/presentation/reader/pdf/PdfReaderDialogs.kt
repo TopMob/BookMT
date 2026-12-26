@@ -24,7 +24,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -48,6 +47,8 @@ import com.TopMob.bookmt.data.pdf.PdfSearchResult
 import com.TopMob.bookmt.data.pdf.PdfTocEntry
 import com.TopMob.bookmt.domain.model.Bookmark
 import com.TopMob.bookmt.presentation.components.ComfortLoadingIndicator
+import com.TopMob.bookmt.presentation.reader.ReaderSearchStatus
+import com.TopMob.bookmt.presentation.reader.components.ReaderSearchFeedback
 
 @Composable
 internal fun PdfPasswordDialog(
@@ -161,9 +162,8 @@ internal fun PdfTocDialog(
 @Composable
 internal fun PdfSearchDialog(
     query: String,
-    busy: Boolean,
+    status: ReaderSearchStatus,
     results: List<PdfSearchResult>,
-    limited: Boolean,
     onQueryChange: (String) -> Unit,
     onClear: () -> Unit,
     onSelectPage: (Int) -> Unit,
@@ -188,20 +188,7 @@ internal fun PdfSearchDialog(
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (busy) {
-                    LinearProgressIndicator(Modifier.fillMaxWidth())
-                }
-                if (query.trim().length >= 2 && !busy) {
-                    Text(
-                        text = when {
-                            results.isEmpty() -> stringResource(R.string.pdf_search_empty)
-                            limited -> stringResource(R.string.reader_search_limited, results.size)
-                            else -> stringResource(R.string.reader_search_count, results.size)
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                ReaderSearchFeedback(status, results.size)
                 if (results.isNotEmpty()) {
                     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
                         items(
